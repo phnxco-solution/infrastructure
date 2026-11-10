@@ -62,8 +62,9 @@ zone stays, because Traefik answers it with the redirect.
 
 Zone settings the site relies on: AI Crawl Control allows every crawler and the managed
 robots.txt is off, so the app's own `robots.txt` is served as is. Cloudflare Web
-Analytics stays off: the app's CSP blocks its beacon and the privacy text promises no
-analytics. The reCAPTCHA v3 key must list `poklonisajt.rs` among its domains.
+Analytics is on: Cloudflare injects its beacon at the edge, the app's CSP allows
+`static.cloudflareinsights.com` and `cloudflareinsights.com`, and the privacy text names it.
+The reCAPTCHA v3 key must list `poklonisajt.rs` among its domains.
 
 ## Backups
 
