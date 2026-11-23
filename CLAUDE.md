@@ -90,6 +90,7 @@ Two Docker networks:
 | gift-site-landing | poklonisajt.rs (separate CF zone); www and pokloni-sajt.phnx-solution.com redirect to it | Node 22 static site + Gmail inquiry form (no DB) |
 | endlessly-landing | sajtzadvoje.rs (separate CF zone); www and sajt-za-dvoje.phnx-solution.com redirect to it | Nuxt 4 prerendered landing + Gmail inquiry form (no DB) |
 | synapse | synapse.phnx-solution.com | Laravel 13 + Vue 3 SPA, staging |
+| pero | pero.phnx-solution.com | Laravel 13 + Inertia v3 (Vue 3, SSR) + MCP server |
 | uptime-kuma | status.phnx-solution.com | Uptime monitoring |
 
 Traefik dashboard: traefik.phnx-solution.com
