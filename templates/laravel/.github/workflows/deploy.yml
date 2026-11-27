@@ -1,13 +1,16 @@
 name: Build & Deploy
 
+# Every push to master releases to production, but only after every check passes and the new images
+# have booted against MySQL. Releases never overlap, so migrations never race.
 on:
   push:
     branches:
       - master
 
-# Deploys never overlap, so two migrations never race.
+permissions: {}
+
 concurrency:
-  group: deploy
+  group: deploy-production
   cancel-in-progress: false
 
 env:
@@ -15,66 +18,79 @@ env:
   NGINX_IMAGE_NAME: ghcr.io/phnxco-solution/{{APP_NAME}}-nginx
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   build-and-push:
-    runs-on: ubuntu-latest
+    name: Build and push
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Log in to GHCR
-        uses: docker/login-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the app image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: production
+          load: true
+          tags: ${{ env.IMAGE_NAME }}:${{ github.sha }}
+          # Uncomment for staging/dev deploys to install dev deps
+          # (faker, ide-helper, pest, etc.). Leave commented or remove
+          # for production: the Dockerfile defaults to --no-dev.
+          # build-args: |
+          #   COMPOSER_NO_DEV=
+          cache-from: type=gha,scope={{APP_NAME}}
+          cache-to: type=gha,mode=max,scope={{APP_NAME}}
+
+      - name: Build the nginx image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile.nginx
+          load: true
+          tags: ${{ env.NGINX_IMAGE_NAME }}:${{ github.sha }}
+          cache-from: type=gha,scope={{APP_NAME}}-nginx
+          cache-to: type=gha,mode=max,scope={{APP_NAME}}-nginx
+
+      - name: Smoke-test the images
+        run: docker/smoke-test.sh "$IMAGE_NAME:$GITHUB_SHA" "$NGINX_IMAGE_NAME:$GITHUB_SHA"
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Build and push app image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: docker/Dockerfile
-          target: production
-          push: true
-          tags: |
-            ${{ env.IMAGE_NAME }}:${{ github.sha }}
-            ${{ env.IMAGE_NAME }}:latest
-          # Uncomment for staging/dev deploys to install dev deps
-          # (faker, ide-helper, pest, etc.). Leave commented or remove
-          # for production — Dockerfile defaults to --no-dev.
-          # build-args: |
-          #   COMPOSER_NO_DEV=
-          cache-from: type=gha,scope=app
-          cache-to: type=gha,mode=max,scope=app
-
-      - name: Build and push nginx image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: docker/Dockerfile.nginx
-          push: true
-          tags: |
-            ${{ env.NGINX_IMAGE_NAME }}:${{ github.sha }}
-            ${{ env.NGINX_IMAGE_NAME }}:latest
-          cache-from: type=gha,scope=nginx
-          cache-to: type=gha,mode=max,scope=nginx
+      - name: Push the images
+        run: |
+          docker push --quiet "$IMAGE_NAME:$GITHUB_SHA"
+          docker push --quiet "$NGINX_IMAGE_NAME:$GITHUB_SHA"
 
   deploy:
-    runs-on: ubuntu-latest
+    name: Deploy
     needs: build-and-push
+    runs-on: ubuntu-24.04
+    # The worker finishes its running job before it restarts, up to its stop_grace_period.
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: read
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -94,7 +110,7 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
 
       # Runs docker/deploy.sh on the VPS, pulling with this job's own token instead of a stored PAT.
-      - name: Deploy to VPS
+      - name: Release on the VPS
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -107,3 +123,26 @@ jobs:
                 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
                 -o ConnectTimeout=20 -o ServerAliveInterval=15 \
                 "$VPS_USER@$VPS_HOST" bash -s -- "$GITHUB_SHA"
+
+  # latest in the registry follows what production runs, so a fresh `docker compose pull` on a new
+  # VPS never fetches a build whose release failed.
+  tag-latest:
+    name: Tag latest
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      packages: write
+
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag the released images as latest
+        run: |
+          for image in "$IMAGE_NAME" "$NGINX_IMAGE_NAME"; do
+            docker buildx imagetools create --tag "$image:latest" "$image:$GITHUB_SHA"
+          done

@@ -44,6 +44,9 @@ knowing before you open it:
 - **`docker/docker-compose.prod.yml` → `<infra>/apps/<name>/docker-compose.yml`.** It's a
   template file that lands in the *infra* repo under a different name, and is not copied
   into the app repo. Same for all three stacks; Phase 3 depends on it.
+- The pipeline files (`ci.yml`, `deploy.yml`, `dependabot.yml`, `docker/smoke-test.*`)
+  come along; `references/ci.md` says what to customise. A non-Drizzle app drops the
+  `DRIZZLE ONLY` blocks from `docker/deploy.sh` and the smoke test as well as the Dockerfile.
 - Substitute `{{APP_NAME}}` and `{{APP_DOMAIN}}`, then prove none survive with
   `grep -rn "{{[A-Z_]*}}" docker/ .github/ <infra>/apps/<name>/` — match the pattern, not
   a memorised list.

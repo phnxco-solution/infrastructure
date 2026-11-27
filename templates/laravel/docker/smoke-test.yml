@@ -1,0 +1,97 @@
+# The freshly built images against MySQL 8.4 and Redis, wired like the VPS. Run through
+# docker/smoke-test.sh. Keep one service per service in apps/{{APP_NAME}}/docker-compose.yml.
+name: {{APP_NAME}}-smoke-test
+
+x-app: &app
+  image: ${APP_IMAGE}
+  environment: &app-environment
+    APP_ENV: production
+    APP_DEBUG: "false"
+    APP_KEY: ${APP_KEY}
+    APP_URL: https://{{APP_DOMAIN}}
+    DB_CONNECTION: mysql
+    DB_HOST: mysql
+    DB_DATABASE: app
+    DB_USERNAME: app
+    DB_PASSWORD: smoke-test
+    REDIS_HOST: redis
+    CACHE_STORE: redis
+    QUEUE_CONNECTION: redis
+    SESSION_DRIVER: redis
+    LOG_CHANNEL: stderr
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: app
+      MYSQL_USER: app
+      MYSQL_PASSWORD: smoke-test
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h127.0.0.1 -uapp -psmoke-test --silent"]
+      interval: 3s
+      retries: 40
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  app:
+    <<: *app
+    environment:
+      <<: *app-environment
+      CONTAINER_ROLE: app
+    volumes:
+      - fpm-socket:/run/php
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "SCRIPT_NAME=/ping SCRIPT_FILENAME=/ping REQUEST_METHOD=GET cgi-fcgi -bind -connect /run/php/php-fpm.sock | grep -q pong"]
+      interval: 3s
+      retries: 20
+
+  nginx:
+    image: ${NGINX_IMAGE}
+    ports:
+      - "127.0.0.1:8088:80"
+    volumes:
+      - fpm-socket:/run/php
+    depends_on:
+      app:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    command: php artisan queue:work redis --max-jobs=1000 --max-time=3600 --tries=3 --backoff=15 --timeout=90 --memory=128
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f '[a]rtisan queue:work' > /dev/null || exit 1"]
+      interval: 3s
+      retries: 20
+
+  scheduler:
+    <<: *app
+    command: php artisan schedule:work
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f '[a]rtisan schedule:work' > /dev/null || exit 1"]
+      interval: 3s
+      retries: 20
+
+volumes:
+  fpm-socket:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: uid=82,gid=82,mode=0755

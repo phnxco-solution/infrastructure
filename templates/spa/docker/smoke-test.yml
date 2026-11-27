@@ -1,0 +1,14 @@
+# The freshly built image, run the way the VPS runs it. Run through docker/smoke-test.sh.
+name: {{APP_NAME}}-smoke-test
+
+services:
+  web:
+    image: ${IMAGE}
+    ports:
+      - "127.0.0.1:8088:80"
+    # The check from apps/{{APP_NAME}}/docker-compose.yml in the infrastructure repo.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/health || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 20

@@ -1,0 +1,43 @@
+# The freshly built image, run the way the VPS runs it. Run through docker/smoke-test.sh.
+name: {{APP_NAME}}-smoke-test
+
+services:
+  # DRIZZLE ONLY: the same MySQL major as production.
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: app
+      MYSQL_USER: app
+      MYSQL_PASSWORD: smoke-test
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h127.0.0.1 -uapp -psmoke-test --silent"]
+      interval: 3s
+      retries: 40
+
+  web:
+    image: ${IMAGE}
+    # Every runtime variable the app needs to boot, with harmless values. Never a real secret.
+    environment:
+      NODE_ENV: production
+      # DRIZZLE ONLY: the app's own database variable names.
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: app
+      DB_PASSWORD: smoke-test
+      DB_NAME: app
+    ports:
+      - "127.0.0.1:8088:3000"
+    # The VPS mounts a host directory owned by the image's node user (uid 1000) here.
+    tmpfs:
+      - /app/logs:uid=1000,gid=1000
+    # DRIZZLE ONLY
+    depends_on:
+      mysql:
+        condition: service_healthy
+    # The check from apps/{{APP_NAME}}/docker-compose.yml in the infrastructure repo.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:3000/ || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 20

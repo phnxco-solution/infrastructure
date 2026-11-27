@@ -29,15 +29,20 @@ See `.claude/skills/add-app/references/nuxt.md`.
 | `docker/docker-compose.prod.yml` | Production compose with Traefik labels |
 | `docker-compose.yml` | Local development (app + MySQL) |
 | `.dockerignore` | Excludes node_modules, .output, .nuxt, etc. |
-| `.github/workflows/deploy.yml` | CI/CD: build image, run `docker/deploy.sh` on the VPS over SSH with the host key pinned |
-| `docker/deploy.sh` | The release on the VPS: pulls with the job's own token, migrates, recreates the container |
+| `.github/workflows/ci.yml` | The checks (dependency audit, the app's own lint/typecheck/tests, build). Pull requests run it; `deploy.yml` runs it before every release |
+| `.github/workflows/deploy.yml` | Checks, build, smoke test, push `:<sha>`, run `docker/deploy.sh` on the VPS over SSH with the host key pinned, then tag `latest` |
+| `.github/dependabot.yml` | Keeps the commit-pinned actions current, one grouped pull request a month |
+| `docker/smoke-test.sh`, `docker/smoke-test.yml` | Boots the fresh image(s) like the VPS before anything is pushed |
+| `docker/deploy.sh` | The release on the VPS: pulls with the job's own token, migrates, recreates the container, checks it through Traefik, rolls back on failure |
+
+See `.claude/skills/add-app/references/ci.md` for the pipeline and why each piece is there.
 
 ## Placeholders
 
 | Placeholder | Where | Example |
 |-------------|-------|---------|
-| `{{APP_NAME}}` | prod compose, deploy workflow, `docker/deploy.sh` | `endlessly` |
-| `{{APP_DOMAIN}}` | prod compose | `endlessly.phnx-solution.com` |
+| `{{APP_NAME}}` | prod compose, deploy workflow, `docker/deploy.sh`, `docker/smoke-test.yml` | `endlessly` |
+| `{{APP_DOMAIN}}` | prod compose, `docker/deploy.sh` | `endlessly.phnx-solution.com` |
 
 ## Local Development
 
@@ -124,9 +129,11 @@ Single container on both networks:
 ### Deploy
 
 Pushes to `main` trigger the GitHub Actions workflow:
-1. Builds production Docker image
-2. Pushes to GHCR
-3. Runs `docker/deploy.sh` on the VPS over SSH (host key pinned by `VPS_KNOWN_HOSTS`): it pulls the image with the job's own token and recreates the container from `/opt/infrastructure/apps/<name>/docker-compose.yml`
+1. Runs the checks in `ci.yml`
+2. Builds the production image and boots it in `docker/smoke-test.sh`
+3. Pushes `:<sha>` to GHCR
+4. Runs `docker/deploy.sh` on the VPS over SSH (host key pinned by `VPS_KNOWN_HOSTS`): it pulls the image with the job's own token, migrates, recreates the container from `/opt/infrastructure/apps/<name>/docker-compose.yml`, checks it through Traefik and puts the previous image back if anything fails
+5. Tags the released image `latest`
 
 ## Customization
 

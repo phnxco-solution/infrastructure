@@ -13,8 +13,13 @@ Production-ready Docker setup for Laravel + Vue apps on the shared infrastructur
 | `docker/docker-compose.prod.yml` | Production template: app, nginx, worker, scheduler (uses `{{APP_NAME}}`, `{{APP_DOMAIN}}`). **Goes to `apps/<name>/docker-compose.yml` in the infra repo**, not into the app repo. |
 | `docker-compose.yml` | Local dev: app, vite, nginx, worker, scheduler, mysql, redis |
 | `.dockerignore` | Excludes node_modules, vendor, tests, etc. from Docker context |
-| `.github/workflows/deploy.yml` | GHA: builds 2 images (app + nginx), then runs `docker/deploy.sh` on the VPS over SSH with the host key pinned (uses `{{APP_NAME}}`) |
-| `docker/deploy.sh` | The release on the VPS: pulls with the job's own token, migrates, recreates the services (uses `{{APP_NAME}}`) |
+| `.github/workflows/ci.yml` | The checks (dependency audit, the app's own Pint, Larastan, ESLint, tests on MySQL 8.4, build). Pull requests run it; `deploy.yml` runs it before every release |
+| `.github/workflows/deploy.yml` | Checks, build, smoke test, push `:<sha>`, run `docker/deploy.sh` on the VPS over SSH with the host key pinned, then tag `latest` |
+| `.github/dependabot.yml` | Keeps the commit-pinned actions current, one grouped pull request a month |
+| `docker/smoke-test.sh`, `docker/smoke-test.yml` | Boots the fresh image(s) like the VPS before anything is pushed |
+| `docker/deploy.sh` | The release on the VPS: pulls with the job's own token, migrates, recreates the services, checks `/up` through Traefik, rolls back on failure |
+
+See `.claude/skills/add-app/references/ci.md` for the pipeline and why each piece is there.
 
 ## Quick Start
 
@@ -28,12 +33,12 @@ Laravel apps can't be built that way.
 
 ## Placeholders
 
-Three files contain placeholders:
+Five files contain placeholders:
 
 | Placeholder | Files | Example |
 |-------------|-------|---------|
-| `{{APP_NAME}}` | `docker/docker-compose.prod.yml`, `.github/workflows/deploy.yml`, `docker/deploy.sh` | `mega-catering` |
-| `{{APP_DOMAIN}}` | `docker/docker-compose.prod.yml` | `mega-catering.phnx-solution.com` |
+| `{{APP_NAME}}` | `docker/docker-compose.prod.yml`, `.github/workflows/deploy.yml`, `docker/deploy.sh`, `docker/smoke-test.yml` | `mega-catering` |
+| `{{APP_DOMAIN}}` | `docker/docker-compose.prod.yml`, `docker/deploy.sh`, `docker/smoke-test.yml`, `docker/smoke-test.sh` | `mega-catering.phnx-solution.com` |
 
 After substituting, check nothing survived:
 

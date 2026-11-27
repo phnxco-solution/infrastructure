@@ -14,6 +14,7 @@ Report what was **observed**. "Should work" is not a result.
 - [4. Probe](#4-probe)
 - [5. Prove the failure modes](#5-prove-the-failure-modes)
 - [6. Don't break their checks](#6-dont-break-their-checks)
+- [7. The pipeline](#7-the-pipeline)
 - [Clean up](#clean-up)
 
 ## 1. Build every target
@@ -241,6 +242,13 @@ npx vue-tsc --noEmit && npx eslint <changed files> && php artisan test
 
 Run these against the tree as it stands at commit time — the user may have committed
 work mid-session.
+
+## 7. The pipeline
+
+Run the app's own `docker/smoke-test.sh` against the images built in step 1, prove it
+fails on a deliberately broken image, and lint the workflows and scripts. The commands are
+in `references/ci.md`. A smoke test that has never failed proves nothing about the one
+that will.
 
 ## Clean up — on every exit, not just success
 

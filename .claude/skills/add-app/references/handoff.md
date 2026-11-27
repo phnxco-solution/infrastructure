@@ -163,7 +163,9 @@ in `/home/deploy/.ssh/authorized_keys`. A passphrase-protected key can't work: t
 cd <app repo> && git push
 ```
 
-Triggers build + deploy. Watch it: `gh run watch` or `gh run list --workflow=deploy.yml`.
+Triggers checks, build, smoke test, release and `latest`. Watch it: `gh run watch` or
+`gh run list --workflow=deploy.yml`. The first release has nothing to roll back to, so a
+failure there leaves the service down rather than on an older image.
 
 ## 5. DNS last
 
@@ -204,6 +206,10 @@ pending commands, rather than treating a template entry as verified protection.
 | `Host key verification failed` | `VPS_KNOWN_HOSTS` is missing, was scanned against another `VPS_HOST` value, or the VPS was rebuilt. Rescan it. |
 | `Permission denied (publickey)` | Key or user. Getting that far proves HOST, PORT and the host key are right: sshd answered and rejected the key. |
 | `cd: /opt/infrastructure/apps/<name>: No such file` | Infra not pushed or not pulled. |
+| Red at `Audit dependencies` | A runtime dependency has a high or critical advisory. Update that package; the step stays. |
+| Red at `Smoke-test the image(s)` | The image doesn't boot the way production runs it. The containers' last log lines are printed just above the failure line. Nothing was pushed. |
+| `The release failed; putting the previous one back.` | `docker/deploy.sh` failed after pulling; the line above it is the cause. The site serves the previous release. |
+| `curl: (22) ... 404` after `docker compose up` in the deploy | The container is up but Traefik doesn't route the host: labels, host or network. The release rolled back. |
 | `unauthorized` or `denied` on pull | The repo's workflow can't read the package: add the repo under the package's "Manage Actions access" with read access. |
 | Site 404s through Traefik | Container not up, or DNS pointed before the app existed. |
 | `WARN The SQLite database ... does not exist` | `DB_CONNECTION` isn't `mysql`. See `references/env-contract.md`. |

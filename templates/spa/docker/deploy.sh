@@ -6,18 +6,46 @@
 #   bash -s -- <commit sha>
 #
 # Everything runs inside main(), so bash has read the whole script before the first command:
-# docker compose run forwards stdin and would otherwise swallow the lines after it.
+# docker compose run and exec forward stdin and would otherwise swallow the lines after them.
 set -euo pipefail
 
+app_dir=/opt/infrastructure/apps/{{APP_NAME}}
+host={{APP_DOMAIN}}
 images=(ghcr.io/phnxco-solution/{{APP_NAME}})
+previous=()
 registry_config=
+
+# A failed release puts the previous one back, so the site keeps serving it and a later
+# `docker compose up` never starts an image whose release failed.
+finish() {
+    local status=$?
+    if [ -n "$registry_config" ]; then
+        rm -rf "$registry_config"
+    fi
+
+    if [ "$status" -ne 0 ] && [ -n "${previous[0]:-}" ]; then
+        echo "The release failed; putting the previous one back." >&2
+        for i in "${!images[@]}"; do
+            if [ -n "${previous[$i]}" ]; then
+                docker tag "${previous[$i]}" "${images[$i]}:latest" || true
+            else
+                docker image rm "${images[$i]}:latest" >/dev/null 2>&1 || true
+            fi
+        done
+        (cd "$app_dir" && docker compose up -d --no-deps web) || true
+    fi
+}
+trap finish EXIT
 
 main() {
     local commit="$1"
 
+    for image in "${images[@]}"; do
+        previous+=("$(docker image inspect --format '{{.Id}}' "$image:latest" 2>/dev/null || true)")
+    done
+
     # Pull with the job's token in a throwaway Docker config, leaving the VPS's own GHCR login alone.
     registry_config=$(mktemp -d)
-    trap 'rm -rf "$registry_config"' EXIT
     printf '%s' "$REGISTRY_TOKEN" \
         | DOCKER_CONFIG="$registry_config" docker login ghcr.io -u "$REGISTRY_USER" --password-stdin >/dev/null
     for image in "${images[@]}"; do
@@ -25,9 +53,13 @@ main() {
         docker tag "$image:$commit" "$image:latest"
     done
 
-    cd /opt/infrastructure/apps/{{APP_NAME}}
+    cd "$app_dir"
 
     docker compose up -d --wait --wait-timeout 60 --remove-orphans
+
+    curl -fsS -o /dev/null -k --retry 5 --retry-delay 3 --retry-all-errors \
+        --resolve "$host:443:127.0.0.1" "https://$host/"
+    echo "Released $commit, answering through Traefik."
 
     docker compose ps
     docker image prune -af --filter "until=168h"

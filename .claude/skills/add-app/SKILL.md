@@ -121,6 +121,12 @@ stage if its build needs PHP.
 
 Confirm the app's default branch matches the deploy workflow trigger (`master` vs `main`).
 
+Every app gets the full pipeline from `references/ci.md`: `ci.yml`, `deploy.yml`,
+`dependabot.yml`, `docker/smoke-test.sh` + `smoke-test.yml` and the rolling-back
+`docker/deploy.sh`. Customise the checks to the tools the app actually has and the smoke
+test to what it must do; never drop the audit, the smoke test, the rollback or the pins.
+An app that already has its own CI keeps it: merge these practices in, don't clobber it.
+
 ## Phase 3 — Scaffold the infrastructure
 
 - `apps/<name>/docker-compose.yml` — production compose
@@ -150,7 +156,9 @@ of assuming either way.
 ## Phase 4 — Verify (mandatory, before any commit)
 
 Follow `references/verify.md` in full. Build every target, run the stack, curl a real
-page, run the probes. Report what was observed, not what was expected.
+page, run the probes, then run the app's own `docker/smoke-test.sh` against the images you
+built and prove it fails on a broken one (`references/ci.md`). Report what was observed,
+not what was expected.
 
 If verification is genuinely impossible (no Docker), say so plainly and stop. Never
 commit unverified work and describe it as done.
@@ -211,6 +219,7 @@ starting with `<infra>/` refer to the separately resolved infrastructure repo.
 | `references/laravel.md` | Laravel/Inertia apps; file→destination map, placeholders, the Inertia SSR contract |
 | `references/nuxt.md` | Nuxt SSR apps |
 | `references/spa.md` | Static / Vite SPA apps |
+| `references/ci.md` | Phase 2 and Phase 4, every app: the pipeline, the smoke test, the rollback |
 | `references/verify.md` | Phase 4, always |
 | `references/env-contract.md` | Phase 6, and whenever a deploy "succeeds" but behaves wrong |
 | `references/handoff.md` | Phase 6, always |

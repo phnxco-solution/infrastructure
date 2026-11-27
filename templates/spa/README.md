@@ -10,8 +10,13 @@ Docker template for static single-page apps built with Vite (Vue, React, Svelte,
 | `docker/nginx.conf` | SPA fallback, PWA-aware cache headers, optional backend proxy |
 | `docker/docker-compose.prod.yml` | Production compose with Traefik labels (uses `{{APP_NAME}}`, `{{APP_DOMAIN}}`) |
 | `.dockerignore` | Excludes node_modules, dist, etc. |
-| `.github/workflows/deploy.yml` | GHA: build single image, then run `docker/deploy.sh` on the VPS over SSH with the host key pinned (uses `{{APP_NAME}}`) |
-| `docker/deploy.sh` | The release on the VPS: pulls with the job's own token, recreates the container (uses `{{APP_NAME}}`) |
+| `.github/workflows/ci.yml` | The checks (dependency audit, the app's own lint/typecheck/tests, build). Pull requests run it; `deploy.yml` runs it before every release |
+| `.github/workflows/deploy.yml` | Checks, build, smoke test, push `:<sha>`, run `docker/deploy.sh` on the VPS over SSH with the host key pinned, then tag `latest` |
+| `.github/dependabot.yml` | Keeps the commit-pinned actions current, one grouped pull request a month |
+| `docker/smoke-test.sh`, `docker/smoke-test.yml` | Boots the fresh image(s) like the VPS before anything is pushed |
+| `docker/deploy.sh` | The release on the VPS: pulls with the job's own token, recreates the container, checks it through Traefik, rolls back on failure |
+
+See `.claude/skills/add-app/references/ci.md` for the pipeline and why each piece is there.
 
 ## Quick Start
 
@@ -34,8 +39,8 @@ These are sources, not a finished setup. Everything an SPA reads from
 
 | Placeholder | Where | Example |
 |-------------|-------|---------|
-| `{{APP_NAME}}` | prod compose, deploy workflow, `docker/deploy.sh` | `unimaginable-app` |
-| `{{APP_DOMAIN}}` | prod compose | `unimaginable.phnx-solution.com` |
+| `{{APP_NAME}}` | prod compose, deploy workflow, `docker/deploy.sh`, `docker/smoke-test.yml` | `unimaginable-app` |
+| `{{APP_DOMAIN}}` | prod compose, `docker/deploy.sh` | `unimaginable.phnx-solution.com` |
 | `{{BACKEND_HOST}}` | `docker/nginx.conf` | `unimaginable-nginx-1:80` |
 
 ## Architecture
@@ -100,9 +105,11 @@ Default 64M per container — pure nginx serving static files is cheap. Adjust i
 ### Deploy
 
 Pushes to `main` trigger the workflow:
-1. Builds the nginx image (Node build inside Docker)
-2. Pushes to GHCR
-3. Runs `docker/deploy.sh` on the VPS over SSH (host key pinned by `VPS_KNOWN_HOSTS`): it pulls the image with the job's own token and recreates the container
+1. Runs the checks in `ci.yml`
+2. Builds the nginx image (Node build inside Docker) and boots it in `docker/smoke-test.sh`
+3. Pushes `:<sha>` to GHCR
+4. Runs `docker/deploy.sh` on the VPS over SSH (host key pinned by `VPS_KNOWN_HOSTS`): it pulls the image with the job's own token, recreates the container, checks it through Traefik and puts the previous image back if anything fails
+5. Tags the released image `latest`
 
 There is no migration step — the image is fully self-contained.
 

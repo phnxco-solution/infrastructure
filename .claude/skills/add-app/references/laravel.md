@@ -13,8 +13,12 @@ Copy into the **app repo**, then substitute:
 | `docker/entrypoint.sh` | `docker/entrypoint.sh` | — |
 | `docker/nginx.conf` | `docker/nginx.conf` | none |
 | `.dockerignore` | `.dockerignore` | — |
+| `.github/workflows/ci.yml` | `.github/workflows/ci.yml` | none |
 | `.github/workflows/deploy.yml` | `.github/workflows/deploy.yml` | `{{APP_NAME}}` |
-| `docker/deploy.sh` | `docker/deploy.sh` | `{{APP_NAME}}` (the images and the app directory) |
+| `.github/dependabot.yml` | `.github/dependabot.yml` | none |
+| `docker/deploy.sh` | `docker/deploy.sh` | `{{APP_NAME}}` (the images and the app directory), `{{APP_DOMAIN}}` (the Traefik check) |
+| `docker/smoke-test.sh` | `docker/smoke-test.sh` | `{{APP_DOMAIN}}` |
+| `docker/smoke-test.yml` | `docker/smoke-test.yml` | `{{APP_NAME}}`, `{{APP_DOMAIN}}` |
 | `docker/docker-compose.prod.yml` | **`<infra>/apps/<name>/docker-compose.yml`** | `{{APP_NAME}}`, `{{APP_DOMAIN}}` |
 
 The last row is the one to notice: the production compose is a template file that lands
@@ -219,20 +223,24 @@ first boot — see `references/handoff.md`. Keep it even with no uploads: logs l
 
 ### The deploy script is the other half of the service list
 
-`templates/laravel/docker/deploy.sh`, which the workflow runs on the VPS, hardcodes:
+`templates/laravel/docker/deploy.sh`, which the workflow runs on the VPS, hardcodes the
+services twice, in the up line and in the rollback:
 
 ```
-docker compose up -d --no-deps worker scheduler
+docker compose up -d --no-deps --wait --wait-timeout 240 --remove-orphans worker scheduler
+(cd "$app_dir" && docker compose up -d --no-deps app nginx worker scheduler) || true
 ```
 
-Drop the scheduler per Phase 0 and leave that line alone → `no such service: scheduler`,
-**exit 1 under `set -e`**, after app and nginx are already up. Working site, red deploy,
-and `docker image prune` never runs. The template also never builds or starts `ssr`; with
-SSR on, add the `--target ssr` build/push step to the workflow, add the ssr image to the
-script's `images` list and put `ssr` in the up line (app → ssr → nginx → worker).
+Drop the scheduler per Phase 0 and leave the up line alone → `no such service: scheduler`,
+**exit 1 under `set -e`**, after app and nginx are already up. The rollback then restarts
+the previous release, so the deploy goes red for a release that was fine. The smoke test
+(`docker/smoke-test.yml` and the `up` line in `docker/smoke-test.sh`) lists them too. The template also never builds or starts `ssr`; with
+SSR on, add the `--target ssr` build step to the workflow (with `load: true`, and to its
+push and `tag-latest` lines), add the ssr image to the script's `images` list, put `ssr` in
+the up line (app → ssr → nginx → worker) and the rollback, and boot it in the smoke test.
 
-Every service added or dropped in `apps/<name>/docker-compose.yml` has a matching edit in
-`docker/deploy.sh`. One decision, two files. The same trap exists on Nuxt: its script runs
+Every service added or dropped in `apps/<name>/docker-compose.yml` has matching edits in
+`docker/deploy.sh` and the smoke test. One decision, three files. The same trap exists on Nuxt: its script runs
 `drizzle-kit migrate` unconditionally, so a non-Drizzle app needs that step removed too.
 
 ## Queue settings that must agree
