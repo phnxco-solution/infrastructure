@@ -1,6 +1,6 @@
 # App backups and recovery
 
-The backup system captures the configured apps' databases, `storage/` files and app-specific configuration while apps and workers stay online. It excludes shared infrastructure, Redis, Uptime Kuma, infrastructure secrets/certificates, app logs and rebuildable Laravel caches. It never restores Redis. `phnx-solution` is intentionally excluded from the backup app list at the user's request; its deployment remains in this repository.
+The backup system captures the configured apps' databases, `storage/` files and app-specific configuration while apps and workers stay online. It excludes shared infrastructure, Redis, Uptime Kuma, infrastructure secrets/certificates, app logs and rebuildable Laravel caches. It never restores Redis. `phnx-solution` and `busola-landing` are intentionally excluded from the backup app list at the user's request; their deployments remain in this repository.
 
 Every successful run produces one independent `.tar.gz.age` archive per app and immediately uploads the whole set to Google Drive. The newest **two complete sets** remain on the VPS. Older local sets are removed only after verifying their remote copy. Pending uploads and restore safety archives are never automatically deleted. **There is no Drive deletion, synchronization or retention job.**
 

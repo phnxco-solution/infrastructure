@@ -91,6 +91,7 @@ Two Docker networks:
 | endlessly-landing | sajtzadvoje.rs (separate CF zone); www and sajt-za-dvoje.phnx-solution.com redirect to it | Nuxt 4 prerendered landing + Gmail inquiry form (no DB) |
 | synapse | synapse.phnx-solution.com | Laravel 13 + Vue 3 SPA, staging |
 | pero | pero.phnx-solution.com | Laravel 13 + Inertia v3 (Vue 3, SSR) + MCP server |
+| busola-landing | busola.phnx-solution.com | Nuxt 4 prerendered landing + Gmail contact form (no DB) |
 | uptime-kuma | status.phnx-solution.com | Uptime monitoring |
 
 Traefik dashboard: traefik.phnx-solution.com
@@ -114,9 +115,9 @@ Drive destination and other settings; give the operator the exact app entry to a
 when working through a manual deployment. Run `backups/backup.sh check` on the VPS
 after the app's database and storage are ready, and verify its first backup.
 
-`phnx-solution` is intentionally excluded from app backups at the user's request.
-Its deployment remains in this repository; do not add it back to the backup list
-unless the user changes that decision. The backup `apps` mapping selects which
+`phnx-solution` and `busola-landing` are intentionally excluded from app backups at the
+user's request. Their deployments remain in this repository; do not add them back to
+the backup list unless the user changes that decision. The backup `apps` mapping selects which
 apps to capture. Every non-system MySQL database must still map to one selected
 app, so excluding a database-backed app needs a separate recovery/coverage decision.
 
@@ -190,7 +191,7 @@ bash /opt/infrastructure/scripts/verify-migration.sh
 enable daily 03:00 Europe/Belgrade backups and hourly upload/health systemd timers.
 It captures each app online, keeps two complete local sets and every uploaded set
 in Drive (year/month/day/run/app). Only apps listed in the backup configuration are
-captured. `phnx-solution`, Redis and shared infrastructure are excluded.
+captured. `phnx-solution`, `busola-landing`, Redis and shared infrastructure are excluded.
 Restores stop only the selected app's services/workers and leave them stopped on
 partial failure. Never use the whole-VPS migration unpack script for a single-app
 rollback. App `.env` may be archived by the runtime on the VPS; never read protected
