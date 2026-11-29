@@ -27,7 +27,7 @@ persists between calls and drifts.
 
 Never assume the app repo's directory name is the app name: `~/…/personal/phnx-solution`
 is an unrelated workspace, while the deployed `phnx-solution` app builds from
-`phnx-solution-coming-soon`. Match the repo to `image:` in `apps/<name>/docker-compose.yml`.
+`phnx-solution-landing`. Match the repo to `image:` in `apps/<name>/docker-compose.yml`.
 
 ## Arguments
 

@@ -11,7 +11,7 @@ verifies the stack locally, and creates `apps/<name>/docker-compose.yml`.
 These are sources, not a finished setup. One assumption baked in here will bite: the
 Dockerfile assumes **Drizzle**, and `COPY --from` of a missing path is a hard build
 failure, so a Nuxt app without it cannot build past the production stage. Both blocks are
-marked `DRIZZLE ONLY` — delete them for such an app (`phnx-solution-coming-soon` is the
+marked `DRIZZLE ONLY` — delete them for such an app (`phnx-solution-landing` is the
 worked example).
 
 Not a bug, in case it reads like one: the entrypoint only migrates when

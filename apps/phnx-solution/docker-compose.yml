@@ -1,17 +1,18 @@
 name: phnx-solution
 
 services:
-  # Service is named 'web' (not 'app') so its DNS alias on traefik-public
-  # doesn't collide with other projects also using a service named 'app'.
+  # Named 'web' for consistency with the other Node/SPA projects. NOTE: the service name
+  # is a DNS alias on traefik-public and is NOT unique: several projects publish 'web',
+  # several publish 'nginx', and resolving either round-robins across all of them. Never
+  # address another project by service name; use the container name (<project>-<service>-1),
+  # which is unique.
   web:
     image: ghcr.io/phnxco-solution/phnx-solution:latest
     restart: unless-stopped
+    env_file: .env
     environment:
       NODE_ENV: production
-      # Persist signups on the mounted storage volume so they survive redeploys
-      SUBSCRIBERS_FILE: /app/storage/subscribers.ndjson
     volumes:
-      - /opt/volumes/apps/phnx-solution/storage:/app/storage
       - /opt/volumes/apps/phnx-solution/logs:/app/logs
     networks:
       - traefik-public
@@ -26,7 +27,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256M
+          memory: 128M
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://localhost:3000/ || exit 1"]
       interval: 5s

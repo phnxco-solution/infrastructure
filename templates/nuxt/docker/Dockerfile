@@ -46,7 +46,7 @@ COPY --from=build /app/.output ./.output
 # server/database/migrations and no drizzle.config.ts cannot build past here:
 #   ERROR: "/app/server/database/migrations": not found
 # Nitro's .output is self-contained, so a non-Drizzle app needs no node_modules
-# in production at all. See apps/phnx-solution (phnx-solution-coming-soon) for
+# in production at all. See apps/phnx-solution (phnx-solution-landing) for
 # the worked example with this block removed.
 # Migration files and dependencies
 COPY --from=build /app/server/database/migrations ./server/database/migrations

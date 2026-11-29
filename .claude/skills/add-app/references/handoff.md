@@ -72,10 +72,8 @@ stat -c '%u:%g %n' /opt/volumes/apps/endlessly/storage # what a working app look
 Getting this wrong is destructive by omission: the container can't write and **nothing
 tells you** — the `/` healthcheck still passes, Traefik still routes, the site looks
 fine. Daily logging silently writes nothing, and anything persisted to `/app/storage` is
-dropped (`phnx-solution` writes every newsletter signup to
-`/app/storage/subscribers.ndjson`). Mode 755 owned by the wrong uid is the nastiest
-version: reads and traversal work, so the site renders and only writes fail. Prove it
-instead:
+dropped. Mode 755 owned by the wrong uid is the nastiest version: reads and traversal
+work, so the site renders and only writes fail. Prove it instead:
 
 ```bash
 docker compose exec -T web touch /app/storage/.probe && echo writable
