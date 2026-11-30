@@ -21,6 +21,16 @@ services:
       - "traefik.http.routers.phnx-solution.rule=Host(`phnx-solution.com`)"
       - "traefik.http.routers.phnx-solution.entrypoints=websecure"
       - "traefik.http.routers.phnx-solution.tls=true"
+      # phnx.rs and www.phnx.rs 301 to phnx-solution.com, path and query kept.
+      # $$ because compose expands $name in labels.
+      - "traefik.http.routers.phnx-solution-redirect.rule=Host(`phnx.rs`) || Host(`www.phnx.rs`)"
+      - "traefik.http.routers.phnx-solution-redirect.entrypoints=websecure"
+      - "traefik.http.routers.phnx-solution-redirect.tls=true"
+      - "traefik.http.routers.phnx-solution-redirect.service=phnx-solution"
+      - "traefik.http.routers.phnx-solution-redirect.middlewares=phnx-solution-to-canonical"
+      - "traefik.http.middlewares.phnx-solution-to-canonical.redirectregex.regex=^https?://[^/]+/(.*)"
+      - "traefik.http.middlewares.phnx-solution-to-canonical.redirectregex.replacement=https://phnx-solution.com/$${1}"
+      - "traefik.http.middlewares.phnx-solution-to-canonical.redirectregex.permanent=true"
       - "traefik.http.services.phnx-solution.loadbalancer.server.port=3000"
       - "traefik.http.services.phnx-solution.loadbalancer.healthcheck.path=/"
       - "traefik.http.services.phnx-solution.loadbalancer.healthcheck.interval=15s"

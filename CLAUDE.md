@@ -81,7 +81,7 @@ Two Docker networks:
 | App | Domain | Type |
 |-----|--------|------|
 | mega-catering | app.megacatering.rs (separate CF zone) | Laravel 13 + Vue 3 |
-| phnx-solution | phnx-solution.com | Nuxt 4 prerendered landing + Gmail contact form (no DB) |
+| phnx-solution | phnx-solution.com; phnx.rs and www (separate CF zone) redirect to it | Nuxt 4 prerendered landing + Gmail contact form (no DB) |
 | endlessly | dusanimarija.cloud (separate CF zone) | Nuxt 4 SSR + MySQL (Drizzle) |
 | demo-endlessly | endlessly.phnx-solution.com | Nuxt 4 SSR + MySQL (Drizzle) — demo instance, same image as endlessly |
 | blogmana | mana.phnx-solution.com | Nuxt 4 SSR + MySQL (Drizzle) |

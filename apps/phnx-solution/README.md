@@ -55,7 +55,13 @@ sudo chown -R 1000:1000 /opt/volumes/apps/phnx-solution/logs
 ```
 
 DNS and TLS: the proxied apex record of the `phnx-solution.com` zone, covered by the
-default `origin.pem`. `traefik/dynamic/tls.yml` needs no entry.
+default `origin.pem`.
+
+`phnx.rs` is its own Cloudflare zone that only redirects: proxied A records for `@` and
+`www` to the VPS, SSL Full (strict), and an Origin Certificate for `phnx.rs` and
+`*.phnx.rs` saved as `traefik/certs/phnx.pem` and `phnx-key.pem` (listed in
+`traefik/dynamic/tls.yml`). Traefik answers both hosts with a 301 to
+`https://phnx-solution.com`, path and query kept.
 
 ## Backups
 

@@ -22,3 +22,6 @@ tls:
     # poklonisajt.rs: separate Cloudflare zone (gift-site-landing)
     - certFile: /etc/traefik/certs/poklonisajt.pem
       keyFile: /etc/traefik/certs/poklonisajt-key.pem
+    # phnx.rs: separate Cloudflare zone, redirects to phnx-solution.com (phnx-solution)
+    - certFile: /etc/traefik/certs/phnx.pem
+      keyFile: /etc/traefik/certs/phnx-key.pem
