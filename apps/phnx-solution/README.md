@@ -54,8 +54,9 @@ mkdir -p /opt/volumes/apps/phnx-solution/logs
 sudo chown -R 1000:1000 /opt/volumes/apps/phnx-solution/logs
 ```
 
-DNS and TLS: the proxied apex record of the `phnx-solution.com` zone, covered by the
-default `origin.pem`.
+DNS and TLS: proxied `@` and `www` records of the `phnx-solution.com` zone, both
+covered by the default `origin.pem`. Traefik answers `www` with a 301 to the apex,
+path and query kept.
 
 `phnx.rs` is its own Cloudflare zone that only redirects: proxied A records for `@` and
 `www` to the VPS, SSL Full (strict), and an Origin Certificate for `phnx.rs` and

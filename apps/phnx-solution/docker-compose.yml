@@ -21,9 +21,9 @@ services:
       - "traefik.http.routers.phnx-solution.rule=Host(`phnx-solution.com`)"
       - "traefik.http.routers.phnx-solution.entrypoints=websecure"
       - "traefik.http.routers.phnx-solution.tls=true"
-      # phnx.rs and www.phnx.rs 301 to phnx-solution.com, path and query kept.
+      # www.phnx-solution.com, phnx.rs and www.phnx.rs 301 to phnx-solution.com, path and query kept.
       # $$ because compose expands $name in labels.
-      - "traefik.http.routers.phnx-solution-redirect.rule=Host(`phnx.rs`) || Host(`www.phnx.rs`)"
+      - "traefik.http.routers.phnx-solution-redirect.rule=Host(`www.phnx-solution.com`) || Host(`phnx.rs`) || Host(`www.phnx.rs`)"
       - "traefik.http.routers.phnx-solution-redirect.entrypoints=websecure"
       - "traefik.http.routers.phnx-solution-redirect.tls=true"
       - "traefik.http.routers.phnx-solution-redirect.service=phnx-solution"
