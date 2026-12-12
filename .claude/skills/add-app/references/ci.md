@@ -1,6 +1,6 @@
 # CI and release pipeline
 
-Every app gets the same pipeline, the one `synapse` and `unimaginable-backend` run. The
+Every app gets the same pipeline, the one `pero` and `unimaginable-backend` run. The
 templates carry it (`templates/<stack>/.github/` and `docker/`). This file says why each
 piece is there, so a customisation never drops one quietly.
 

@@ -131,7 +131,7 @@ VPS registration, preflight and the first uploaded set are pending.
 
 ## Quirks
 
-- **The release gates on checks and a smoke test.** Like Synapse, the CI checks run first, the
+- **The release gates on checks and a smoke test.** The CI checks run first, the
   images are smoke-tested against MySQL 8.4 before they are pushed (server rendering, the OAuth
   discovery address, a refused MCP call, and pages without the renderer), a failed release retags
   the previous images as `latest` and brings them back up, and only a successful one moves
@@ -150,5 +150,7 @@ VPS registration, preflight and the first uploaded set are pending.
   `healthcheck.hostname`, because trusted hosts answer a bare container address with a 400.
 - **nginx accepts 64 MB bodies.** An invoice sent as UBL through MCP can carry its attachments
   inside the XML.
-- **The one-off migrate container is labelled `autoheal=False`** and runs without `--isolated`,
-  for the same reasons as Synapse.
+- **The one-off migrate container is labelled `autoheal=False`.** It inherits the app's FPM health
+  check but never starts php-fpm, so it turns unhealthy and autoheal would kill a slow migration.
+  It also runs without `--isolated`: a stale lock makes that exit 0 and skip the migrations, and
+  the workflow already keeps releases from overlapping.

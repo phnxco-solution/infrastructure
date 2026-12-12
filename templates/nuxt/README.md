@@ -42,7 +42,7 @@ See `.claude/skills/add-app/references/ci.md` for the pipeline and why each piec
 | Placeholder | Where | Example |
 |-------------|-------|---------|
 | `{{APP_NAME}}` | prod compose, deploy workflow, `docker/deploy.sh`, `docker/smoke-test.yml` | `endlessly` |
-| `{{APP_DOMAIN}}` | prod compose, `docker/deploy.sh` | `endlessly.phnx-solution.com` |
+| `{{APP_DOMAIN}}` | prod compose, `docker/deploy.sh` | `voucher-tracker.phnx-solution.com` |
 
 ## Local Development
 
