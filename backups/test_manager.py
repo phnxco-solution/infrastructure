@@ -113,6 +113,12 @@ class AppSelectionTests(unittest.TestCase):
                 self.assertRaisesRegex(m.BackupError, "writable named volume that needs explicit backup support"):
             m.Manager(self.config).apps()
 
+    def test_media_folder_must_be_inside_the_storage(self):
+        self.config["apps"]["demo"] = {"media": "../other-app/storage"}
+        with patch.object(m, "run", side_effect=self.compose_config), \
+                self.assertRaisesRegex(m.BackupError, "Unsafe relative path"):
+            m.Manager(self.config).apps()
+
     def test_omitted_app_database_still_fails_global_coverage(self):
         manager = m.Manager(self.config)
         with patch.object(m, "run", side_effect=self.compose_config), \
@@ -130,7 +136,7 @@ class FixtureManager(m.Manager):
         self.fail_health = False
         self.fail_capture = False
         self._apps = {"demo": {"name": "demo", "database": "demo", "owner": [os.getuid(), os.getgid()],
-                               "config_files": [".env", "docker-compose.yml"], "excludes": m.EXCLUDES,
+                               "config_files": [".env", "docker-compose.yml"], "excludes": m.EXCLUDES, "media": None,
                                "services": {"app": {}, "worker": {}}, "laravel": True}}
 
     def database_inventory(self):
@@ -178,8 +184,7 @@ class FixtureManager(m.Manager):
         self.events.append("notification")
 
 
-@unittest.skipUnless(shutil.which("age") and shutil.which("rclone"), "Install age and rclone for integration tests")
-class BackupTests(unittest.TestCase):
+class BackupFixture(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="infrastructure-backup-test-")
         self.addCleanup(self.temp.cleanup)
@@ -238,6 +243,9 @@ class BackupTests(unittest.TestCase):
         with patch.object(m, "run", command):
             yield
 
+
+@unittest.skipUnless(shutil.which("age") and shutil.which("rclone"), "Install age and rclone for integration tests")
+class BackupTests(BackupFixture):
     def test_online_backup_round_trip_has_only_app_payload(self):
         path = self.create()
         self.assertEqual(self.manager.active, ["app", "worker"])
@@ -621,6 +629,226 @@ class BackupTests(unittest.TestCase):
         with self.assertRaises(m.BackupError):
             self.manager.prune_local()
         self.assertTrue(oldest.exists())
+
+
+@unittest.skipUnless(shutil.which("age") and shutil.which("rclone"), "Install age and rclone for integration tests")
+class MediaTests(BackupFixture):
+    def setUp(self):
+        super().setUp()
+        self.config["apps"] = {"demo": {"media": "app/media"}}
+        app = self.manager.apps()["demo"]
+        app["media"] = "app/media"
+        app["excludes"] = m.EXCLUDES + ["app/tmp", "app/media/sites/*/export"]
+        self.media = self.storage / "app/media"
+        self.copies = self.drive / "test-vps-media/demo"
+        self.write("sites/1/media/a/original.heic", "photo a")
+        self.write("sites/1/media/b/video.mp4", "video b")
+        self.write("sites/1/export/site.zip", "packed site")
+
+    def write(self, name, content, mtime=1_700_000_000):
+        path = self.media / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def copy_media(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.manager.upload_media()
+
+    def on_drive(self):
+        return {p.relative_to(self.copies).as_posix() for p in self.copies.rglob("*") if p.is_file()}
+
+    def restore(self, answer="RESTORE demo", **changes):
+        args = argparse.Namespace(**{"app": "demo", "file": None, "source": "local", "run": "latest",
+                                     "identity": str(self.identity), "allow_image_mismatch": False,
+                                     "with_config": False, "verify_only": False} | changes)
+        output = io.StringIO()
+        with patch.object(m.sys.stdin, "isatty", return_value=True), patch("builtins.input", return_value=answer), \
+                self.docker_stop(), contextlib.redirect_stdout(output):
+            self.manager.restore(args)
+        return output.getvalue()
+
+    def test_archive_lists_the_media_files_without_holding_them(self):
+        needed = []
+        with patch.object(m, "space", side_effect=lambda path, size, reserve: needed.append(size)):
+            path = self.create()
+        target, info = self.extract(path)
+        self.assertEqual(info["media"], {"path": "app/media", "files": {
+            "sites/1/media/a/original.heic": {"size": 7, "mtime": 1_700_000_000},
+            "sites/1/media/b/video.mp4": {"size": 7, "mtime": 1_700_000_000}}})
+        self.assertFalse((target / "storage/app/media").exists())
+        self.assertEqual((target / "storage/uploads/photo.txt").read_text(), "original upload\n")
+        # The database estimate and the one upload that is not media.
+        self.assertEqual(needed, [2 * len("original upload\n") + 4 * 1024])
+
+    def test_only_new_and_changed_files_are_copied_and_no_copy_is_lost(self):
+        self.create()
+        self.copy_media()
+        first = {"sites/1/media/a/original.heic.1700000000.age", "sites/1/media/b/video.mp4.1700000000.age"}
+        self.assertEqual(self.on_drive(), first)
+        self.assertNotIn(b"photo a", (self.copies / "sites/1/media/a/original.heic.1700000000.age").read_bytes())
+        before = {name: (self.copies / name).read_bytes() for name in first}
+
+        self.write("sites/1/media/b/video.mp4", "cut video b", 1_700_000_100)
+        self.write("sites/1/media/c/original.jpg", "photo c")
+        shutil.rmtree(self.media / "sites/1/media/a")
+        self.create()
+        with patch.object(self.manager, "encrypt_media", wraps=self.manager.encrypt_media) as encrypted:
+            self.copy_media()
+        self.assertEqual(encrypted.call_count, 2)
+        self.assertEqual(self.on_drive(), first | {"sites/1/media/b/video.mp4.1700000100.age",
+                                                   "sites/1/media/c/original.jpg.1700000000.age"})
+        self.assertEqual({name: (self.copies / name).read_bytes() for name in first}, before)
+
+    def test_small_batches_copy_everything(self):
+        self.create()
+        with patch.object(m, "MEDIA_BATCH", 1):
+            self.copy_media()
+        self.assertEqual(len(self.on_drive()), 2)
+        shutil.rmtree(self.media / "sites")
+        with patch.object(m, "MEDIA_BATCH", 1):
+            self.restore()
+        self.assertEqual((self.media / "sites/1/media/b/video.mp4").read_text(), "video b")
+
+    def test_media_is_copied_once_per_backup_and_retried_after_a_failure(self):
+        self.create()
+        original = self.manager.rclone
+
+        def fail_copy(*args, **kwargs):
+            if args[0] == "copy":
+                raise m.BackupError("injected network failure")
+            return original(*args, **kwargs)
+        with patch.object(self.manager, "rclone", fail_copy), self.assertRaises(m.BackupError):
+            self.copy_media()
+        self.assertFalse((self.manager.root / "state/media-demo.json").exists())
+        self.assertEqual(list((self.manager.root / "staging").iterdir()), [])
+        self.copy_media()
+        self.assertEqual(len(self.on_drive()), 2)
+        with patch.object(self.manager, "rclone") as command:
+            self.copy_media()
+        command.assert_not_called()
+
+    def test_file_that_changes_or_goes_away_meanwhile_is_left_for_the_next_run(self):
+        self.create()
+        original = m.run
+
+        def command(argv, **kwargs):
+            if kwargs.get("source"):
+                self.write("sites/1/media/a/original.heic", "photo a, longer")
+            return original(argv, **kwargs)
+        # The space check comes after the folder is listed and before the first file is opened.
+        with patch.object(m, "space", side_effect=lambda *_: (self.media / "sites/1/media/b/video.mp4").unlink()), \
+                patch.object(m, "run", command):
+            self.copy_media()
+        self.assertEqual(self.on_drive(), set())
+        self.create()
+        self.copy_media()
+        self.assertEqual(self.on_drive(), {"sites/1/media/a/original.heic.1700000000.age"})
+
+    def test_symlink_in_the_media_folder_is_rejected(self):
+        self.create()
+        (self.media / "sites/1/media/a/secret.webp").symlink_to(self.infra / "apps/demo/.env")
+        with self.assertRaisesRegex(m.BackupError, "cannot be backed up"):
+            self.copy_media()
+        self.assertEqual(self.on_drive(), set())
+
+    def test_restore_keeps_media_in_place_and_downloads_only_what_is_missing(self):
+        self.create()
+        self.copy_media()
+        kept = (self.media / "sites/1/media/a/original.heic").stat().st_ino
+        shutil.rmtree(self.media / "sites/1/media/b")
+        self.write("sites/1/media/new/original.jpg", "after the backup")
+        output = self.restore()
+        self.assertIn("1 already on this server, 1 to download from Drive, 0 in neither place", output)
+        self.assertEqual((self.media / "sites/1/media/a/original.heic").stat().st_ino, kept)
+        video = self.media / "sites/1/media/b/video.mp4"
+        self.assertEqual(video.read_text(), "video b")
+        self.assertEqual((int(video.stat().st_mtime), video.stat().st_mode & 0o777, video.parent.stat().st_mode & 0o777),
+                         (1_700_000_000, 0o600, 0o700))
+        self.assertEqual((self.media / "sites/1/media/new/original.jpg").read_text(), "after the backup")
+        self.assertEqual((self.storage / "uploads/photo.txt").read_text(), "original upload\n")
+        self.assertEqual([p.name for p in self.storage.parent.iterdir()], ["storage"])
+        # What came back is what was there: nothing is copied or downloaded again.
+        self.create()
+        before = self.on_drive()
+        self.copy_media()
+        self.assertEqual(self.on_drive() - before, {"sites/1/media/new/original.jpg.1700000000.age"})
+        self.assertIn("0 to download from Drive", self.restore(verify_only=True))
+
+    def test_restore_brings_back_the_version_the_backup_knew(self):
+        self.create()
+        self.copy_media()
+        self.write("sites/1/media/a/original.heic", "damaged", 1_700_000_500)
+        self.restore()
+        self.assertEqual((self.media / "sites/1/media/a/original.heic").read_text(), "photo a")
+
+    def test_restore_on_a_server_without_the_media_folder(self):
+        self.create()
+        self.copy_media()
+        shutil.rmtree(self.storage / "app")
+        self.restore()
+        self.assertEqual((self.media / "sites/1/media/a/original.heic").read_text(), "photo a")
+
+    def test_failed_download_leaves_the_app_running_and_its_media_alone(self):
+        self.create()
+        self.copy_media()
+        shutil.rmtree(self.media / "sites/1/media/b")
+        next(self.copies.rglob("video.mp4.*")).write_bytes(b"corrupt")
+        with self.assertRaises(m.BackupError):
+            self.restore()
+        self.assertNotIn("stop", self.manager.events)
+        self.assertFalse((self.media / "sites/1/media/b").exists())
+        self.assertEqual([p.name for p in self.storage.parent.iterdir()], ["storage"])
+
+    def test_verify_only_reports_media_that_is_nowhere(self):
+        self.create()
+        shutil.rmtree(self.media / "sites/1/media/a")
+        output = self.restore(verify_only=True)
+        self.assertIn("1 already on this server, 0 to download from Drive, 1 in neither place", output)
+        self.assertIn("in neither place: sites/1/media/a/original.heic", output)
+        self.assertNotIn("stop", self.manager.events)
+
+    def test_failed_restore_keeps_every_media_file(self):
+        self.create()
+        self.copy_media()
+        for failure in ("fail_import", "fail_health"):
+            with self.subTest(failure=failure):
+                setattr(self.manager, failure, True)
+                with self.assertRaises(m.BackupError):
+                    self.restore()
+                setattr(self.manager, failure, False)
+                self.assertEqual((self.media / "sites/1/media/a/original.heic").read_text(), "photo a")
+
+    def test_restore_refuses_an_archive_with_another_media_folder(self):
+        self.create()
+        self.manager.apps()["demo"]["media"] = None
+        with self.assertRaisesRegex(m.BackupError, "different media folders"):
+            self.restore()
+        self.assertNotIn("stop", self.manager.events)
+        self.assertTrue((self.media / "sites/1/media/a/original.heic").exists())
+
+    def test_media_list_cannot_point_outside_the_media_folder(self):
+        for path in ("../../../outside", "/etc/passwd", "a\nb"):
+            with self.subTest(path=path), self.assertRaises(m.BackupError):
+                self.manager.missing_media(self.manager.apps()["demo"], {
+                    "media": {"path": "app/media", "files": {path: {"size": 1, "mtime": 1}}}})
+
+    def test_health_reports_media_that_is_not_copied(self):
+        now = dt.datetime.now(dt.timezone.utc)
+        checksum = "a" * 64
+        m.write_json(self.manager.root / "state/last-upload.json", {
+            "created_at": now.isoformat(), "remote": self.manager.remote_path("2026/09/06/test-run"), "sha256": checksum})
+        receipt = self.manager.root / "state/media-demo.json"
+        for age, alerts in ((None, ["No Drive copy of the media files of demo has been recorded"]),
+                            (27, ["The Drive copy of the media files of demo is older than 26 hours"]), (1, [])):
+            with self.subTest(age=age), patch.object(self.manager, "rclone", side_effect=[checksum.encode(), b"{}"]), \
+                    patch.object(self.manager, "notify") as notify, contextlib.redirect_stdout(io.StringIO()):
+                if age is not None:
+                    m.write_json(receipt, {"created_at": (now - dt.timedelta(hours=age)).isoformat()})
+                with self.assertRaises(m.BackupError) if alerts else contextlib.nullcontext():
+                    self.manager.health()
+                self.assertEqual([call.args[0] for call in notify.call_args_list], alerts)
 
 
 if __name__ == "__main__":

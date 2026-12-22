@@ -50,6 +50,8 @@ Edit `/etc/infrastructure-backup/config.json`: set the public recipient, remote 
 
 When adding a project, add its entry to both `backups/config.example.json` and the active VPS configuration, or ask the user for a backup decision and document any explicit exclusion in the app's README. Preserve the active configuration's recipients, Drive destination and other settings. A Git pull only updates the template; it does not change `/etc/infrastructure-backup/config.json`. After provisioning the app's database and storage, run `backups/backup.sh check` and verify that the first uploaded set contains the new app.
 
+An app with large files that rarely change, such as photos, can name their folder in `media`, relative to its storage. See [Media folders](#media-folders).
+
 Owners default to `82:82` for Laravel and `1000:1000` for Node. The example pins owners for current apps. These numeric IDs are used for restored storage, never a username inferred from the host. `config_files` defaults to `.env`, `docker-compose.yml`, and `nginx.conf` if present; optional `excludes` extend the built-in storage exclusions.
 
 4. Put a Slack-compatible HTTPS webhook URL into `/etc/infrastructure-backup/alert-webhook.txt`, mode `600`. Alternatively remove `alert_webhook_file` to use stderr/journald only. Alerts are not delivered until an endpoint is configured. The health timer runs on the VPS; use external monitoring as well if you need notification when the VPS itself is unavailable.
@@ -202,6 +204,28 @@ sudo ./backups/backup.sh restore --app mega-catering --file /tmp/backup.tar.gz.a
 ```
 
 `BACKUP_IDENTITY_FILE` can supply the identity path instead of `--identity`. The destination parent for download/unpack must exist and must not be a symlink; the destination itself must not exist. An incomplete remote set is never offered in listings. A manually supplied archive is decrypted and validated against its internal manifest without requiring sidecar files.
+
+## Media folders
+
+The nightly archive of an app with `media` in its entry holds a list of the files in that folder instead of the files. The files are copied after the set is uploaded, each encrypted on its own for the same recipients, and only those Drive does not have yet:
+
+```text
+Google Drive: Infrastructure Backups/production-vps-media/
+└── sajt-za-dvoje/sites/1/media/01maemf2.../original.heic.1766400000.age
+```
+
+The number is the time the file was last changed. A changed file gets a new name, so no copy is ever overwritten, and nothing is deleted: a file removed on the server stays on Drive. Patterns in `excludes` count from the storage folder and apply to media too. A file that changes or goes away while it is copied is left for the next night. If the copy fails, the hourly retry continues where it stopped, and the health check reports a copy older than 26 hours. Its last result is in `/opt/backups/apps/state/media-<app>.json`.
+
+`restore` keeps the media folder on the server where it is. Before it stops the app, it downloads the files from the archive's list that are missing or differ in size or time, and adds them once the storage is replaced. Files newer than the backup stay on the disk. `--verify-only` prints how many are in place, how many Drive has and which are in neither place. On a new server that is the whole folder, so check the free space first.
+
+`unpack` does not fetch media. To get one site's or one file's copy by hand, as root on the VPS:
+
+```bash
+rclone copy --config /etc/infrastructure-backup/rclone.conf \
+  'gdrive:Infrastructure Backups/production-vps-media/sajt-za-dvoje/sites/1' /root/site-1
+age --decrypt --identity /run/infrastructure-backup/recovery-key.txt \
+  --output photo.heic /root/site-1/media/<id>/original.heic.<time>.age
+```
 
 ## Applying a restore
 

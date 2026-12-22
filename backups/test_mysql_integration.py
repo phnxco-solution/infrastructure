@@ -38,7 +38,7 @@ class MySQLIntegrationTests(unittest.TestCase):
         (self.base / "volumes/demo/storage/file.txt").write_text("fixture upload")
         (self.base / "infra/apps/demo").mkdir(parents=True)
         self.app = {"name": "demo", "database": "backup_restore_test", "owner": [82, 82],
-                    "config_files": [], "excludes": []}
+                    "config_files": [], "media": None, "excludes": []}
         self.manager.sql("DROP DATABASE IF EXISTS backup_restore_test; DROP DATABASE IF EXISTS backupXrestoreXtest; "
                          "CREATE DATABASE backup_restore_test; CREATE DATABASE backupXrestoreXtest; "
                          "CREATE TABLE backupXrestoreXtest.untouched (id INT); INSERT INTO backupXrestoreXtest.untouched VALUES (77); "

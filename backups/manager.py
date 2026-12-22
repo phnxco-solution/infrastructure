@@ -39,6 +39,7 @@ SYSTEM_DBS = {"mysql", "sys", "information_schema", "performance_schema"}
 EXCLUDES = ["logs", "logs/**", "framework/cache", "framework/cache/**",
             "framework/views", "framework/views/**", "framework/sessions",
             "framework/sessions/**", "framework/down", "framework/maintenance.php"]
+MEDIA_BATCH = 1024**3
 
 
 class BackupError(Exception):
@@ -88,10 +89,11 @@ def read_json(path):
     return json.loads(Path(path).read_text())
 
 
-def run(argv, *, data=None, output=None, timeout=None):
+def run(argv, *, data=None, source=None, output=None, timeout=None):
     """Never echo subprocess output on failure: it may include SQL or env values."""
+    feed = {"stdin": source} if source else {"input": data}
     try:
-        result = subprocess.run([str(x) for x in argv], input=data, stdout=output or subprocess.PIPE,
+        result = subprocess.run([str(x) for x in argv], **feed, stdout=output or subprocess.PIPE,
                                 stderr=subprocess.PIPE, timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise BackupError(f"Could not run {Path(str(argv[0])).name}: {type(e).__name__}") from e
@@ -143,30 +145,59 @@ def copy_stable(source, target):
     raise BackupError(f"File kept changing during backup: {source}; retry the run")
 
 
+def walk_storage(source, excludes, start=None):
+    """The directories and files left after the exclusions, whose patterns count from source."""
+    for base, dirs, files in os.walk(start or source, followlinks=False):
+        base = Path(base)
+        def kept(name):
+            rel = (base / name).relative_to(source).as_posix()
+            return not any(fnmatch.fnmatchcase(rel, pattern) for pattern in excludes)
+        dirs[:] = [d for d in dirs if kept(d)]
+        for name in dirs:
+            require(not (base / name).is_symlink(), f"Storage symlink is unsupported: {base / name}")
+        yield [base / d for d in dirs], [base / f for f in files if kept(f)]
+
+
 def copy_storage(source, target, excludes):
     require(source.is_dir() and not source.is_symlink(), f"Storage directory missing/unsafe: {source}")
     target.mkdir(mode=0o700, parents=True, exist_ok=True)
     directory_modes = {target: stat.S_IMODE(source.stat().st_mode) & 0o777}
-    for base, dirs, files in os.walk(source, followlinks=False):
-        base = Path(base)
-        def excluded(name):
-            rel = (base / name).relative_to(source).as_posix()
-            return any(fnmatch.fnmatchcase(rel, pattern) for pattern in excludes)
-        dirs[:] = [d for d in dirs if not excluded(d)]
-        for name in dirs:
-            src = base / name
-            require(not src.is_symlink(), f"Storage symlink is unsupported: {src}")
+    for dirs, files in walk_storage(source, excludes):
+        for src in dirs:
             dst = target / src.relative_to(source)
             dst.mkdir(mode=0o700, parents=True, exist_ok=True)
             directory_modes[dst] = stat.S_IMODE(src.stat().st_mode) & 0o777
-        for name in files:
-            if not excluded(name):
-                src = base / name
-                copy_stable(src, target / src.relative_to(source))
+        for src in files:
+            copy_stable(src, target / src.relative_to(source))
     # mkdir modes are filtered by the CLI's private umask. Restore the source
     # modes explicitly after copying, inside the already private staging parent.
     for directory, mode in reversed(directory_modes.items()):
         os.chmod(directory, mode)
+
+
+def set_owner(path, owner):
+    if os.geteuid() == 0:
+        os.chown(path, *owner)
+    else:
+        require((path.stat().st_uid, path.stat().st_gid) == tuple(owner), "Root is required to restore container ownership")
+
+
+def media_copy(path, entry):
+    """A media file's name on Drive. A file that changes gets a new one, so no copy is ever overwritten."""
+    return f"{path}.{entry['mtime']}.age"
+
+
+def batches(files):
+    """Groups of media files small enough to stage together; a larger file goes alone."""
+    batch, size = {}, 0
+    for path, entry in files.items():
+        if batch and size + entry["size"] > MEDIA_BATCH:
+            yield batch, size
+            batch, size = {}, 0
+        batch[path] = entry
+        size += entry["size"]
+    if batch:
+        yield batch, size
 
 
 class Manager:
@@ -216,6 +247,15 @@ class Manager:
 
     def remote_path(self, suffix=""):
         return self.remote.rstrip("/") + "/" + self.server + ("/" + suffix if suffix else "")
+
+    def remote_media(self, name):
+        return f"{self.remote.rstrip('/')}/{self.server}-media/{name}"
+
+    def age(self):
+        recipients = self.config.get("age_recipients", [])
+        require(recipients and all(isinstance(r, str) and r.startswith("age1") for r in recipients),
+                "Configure age public recipients first")
+        return ["age", *(part for recipient in recipients for part in ("--recipient", recipient))]
 
     def compose(self, app, *args):
         return ["docker", "compose", "--project-name", app, "--project-directory", str(self.infra / "apps" / app),
@@ -283,11 +323,14 @@ class Manager:
             configs = spec.get("config_files", [".env", "docker-compose.yml", "nginx.conf"])
             for value in configs:
                 relative(value)
+            media = spec.get("media")
+            if media is not None:
+                relative(media)
             storage = self.volumes / name / "storage"
             require(storage.resolve() == storage and storage.is_dir(), f"Missing/unsafe storage for {name}: {storage}")
             found[name] = {"name": name, "database": next(iter(dbs), None), "owner": owner,
                            "config_files": configs, "excludes": EXCLUDES + spec.get("excludes", []),
-                           "services": services, "laravel": laravel}
+                           "media": media, "services": services, "laravel": laravel}
         names = [a["database"] for a in found.values() if a["database"]]
         require(len(names) == len(set(names)), "Apps share a database; independent restore would affect another app")
         self._apps = found
@@ -314,13 +357,135 @@ class Manager:
                 result[service] = item["Image"]
         return result
 
+    def media_files(self, app):
+        """The files in the app's media folder: path inside it to size and time."""
+        storage = self.volumes / app["name"] / "storage"
+        root = storage / app["media"]
+        require(root.parent.resolve() == root.parent and not root.is_symlink(), f"Unsafe media folder: {root}")
+        found = {}
+        for _, files in walk_storage(storage, app["excludes"], root):
+            for path in files:
+                try:
+                    info = path.lstat()
+                except FileNotFoundError:
+                    continue
+                name = path.relative_to(root).as_posix()
+                require(stat.S_ISREG(info.st_mode) and "\n" not in name, f"Media file cannot be backed up: {path}")
+                found[name] = {"size": info.st_size, "mtime": int(info.st_mtime)}
+        return found
+
+    def media_on_drive(self, name):
+        self.rclone("mkdir", self.remote_media(name))
+        return set(self.rclone("lsf", self.remote_media(name), "--recursive", "--files-only").decode().splitlines())
+
+    def encrypt_media(self, source, target, entry):
+        """False when the file went away or changed meanwhile; the next run takes what is there then."""
+        try:
+            fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            return False
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with os.fdopen(fd, "rb") as inp, target.open("xb") as out:
+            run(self.age(), source=inp, output=out)
+            info = os.fstat(inp.fileno())
+        if {"size": info.st_size, "mtime": int(info.st_mtime)} == entry:
+            return True
+        target.unlink()
+        return False
+
+    def upload_media(self):
+        """Copy the media files Drive does not have yet, each encrypted on its own, once per backup set."""
+        names = [name for name, spec in self.config.get("apps", {}).items() if spec.get("media")]
+        sets = self.local_sets()
+        if not names or not sets:
+            return
+        newest = read_json(sets[0].parent / "manifest.json")
+        for name in names:
+            receipt = self.root / f"state/media-{name}.json"
+            if receipt.exists() and read_json(receipt)["run"] == newest["run"]:
+                continue
+            app = self.apps()[name]
+            root = self.volumes / name / "storage" / app["media"]
+            on_drive = self.media_on_drive(name)
+            files = self.media_files(app)
+            missing = {path: entry for path, entry in files.items() if media_copy(path, entry) not in on_drive}
+            print(f"Copying {len(missing)} of {len(files)} media files of {name}", flush=True)
+            copied = set()
+            for batch, size in batches(missing):
+                space(self.root, size, self.reserve)
+                with tempfile.TemporaryDirectory(dir=self.root / "staging", prefix="media-") as temp:
+                    for path, entry in batch.items():
+                        copy = media_copy(path, entry)
+                        if self.encrypt_media(root / path, Path(temp) / copy, entry):
+                            copied.add(copy)
+                    self.rclone("copy", temp, self.remote_media(name), "--immutable", "--checksum")
+            require(not copied or copied <= self.media_on_drive(name), f"Media files of {name} are missing on Drive after the copy")
+            write_json(receipt, {"run": newest["run"], "created_at": newest["created_at"], "files": len(files),
+                                 "copied": len(copied), "finished_at": dt.datetime.now(dt.timezone.utc).isoformat()})
+
+    def missing_media(self, app, info):
+        """The archive's media files that are not on this server as they were: those Drive has, and those it has not."""
+        media = info.get("media") or {}
+        require(media.get("path") == app["media"],
+                "The archive and the configuration name different media folders; correct config.json before restoring")
+        if not media:
+            return {}, {}
+        for path, entry in media["files"].items():
+            relative(path)
+            require("\n" not in path and all(type(entry.get(key)) is int and entry[key] >= 0 for key in ("size", "mtime")),
+                    "Invalid media inventory")
+        here = self.media_files(app)
+        absent = {path: entry for path, entry in media["files"].items() if here.get(path) != entry}
+        on_drive = self.media_on_drive(app["name"]) if absent and self.remote else set()
+        found = {path: entry for path, entry in absent.items() if media_copy(path, entry) in on_drive}
+        return found, {path: entry for path, entry in absent.items() if path not in found}
+
+    def download_media(self, app, files, identity, folder):
+        space(folder, sum(entry["size"] for entry in files.values()), self.reserve)
+        for batch, size in batches(files):
+            space(self.root, size * 2, self.reserve)
+            with tempfile.TemporaryDirectory(dir=self.root / "staging", prefix="media-") as temp:
+                names = Path(temp) / "names"
+                names.write_text("".join(media_copy(path, entry) + "\n" for path, entry in batch.items()))
+                self.rclone("copy", self.remote_media(app["name"]), str(Path(temp) / "files"), "--files-from-raw", str(names))
+                for path, entry in batch.items():
+                    target = folder / path
+                    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                    with target.open("xb") as out:
+                        run(["age", "--decrypt", "--identity", identity, Path(temp) / "files" / media_copy(path, entry)], output=out)
+                    require(target.stat().st_size == entry["size"], "Downloaded media file has the wrong size")
+                    os.chmod(target, 0o600)
+                    os.utime(target, (entry["mtime"], entry["mtime"]))
+
+    def place_media(self, app, previous, downloaded):
+        """Move the media folder into the restored storage, never copying it, and add what came from Drive."""
+        storage = self.volumes / app["name"] / "storage"
+        target = storage / app["media"]
+
+        def directory(path):
+            if not path.is_dir():
+                directory(path.parent)
+                path.mkdir(mode=0o700)
+                set_owner(path, app["owner"])
+
+        directory(target.parent)
+        if (previous / app["media"]).is_dir():
+            (previous / app["media"]).rename(target)
+        directory(target)
+        for source in [p for p in downloaded.rglob("*") if p.is_file()] if downloaded else []:
+            destination = target / source.relative_to(downloaded)
+            directory(destination.parent)
+            set_owner(source, app["owner"])
+            source.replace(destination)
+
     def capture(self, app, destination, run_id):
         name = app["name"]
         started = dt.datetime.now(dt.timezone.utc).isoformat()
         with tempfile.TemporaryDirectory(dir=self.root / "staging", prefix="capture-") as temp:
             stage = Path(temp)
             source = self.volumes / name / "storage"
-            volume_size = sum(p.lstat().st_size for p in source.rglob("*") if not p.is_symlink() and p.is_file())
+            excludes = app["excludes"] + ([app["media"]] if app["media"] else [])
+            volume_size = sum(p.lstat().st_size for _, files in walk_storage(source, excludes) for p in files)
             db_size = 0
             if app["database"]:
                 db_size = int(self.sql("SELECT COALESCE(SUM(DATA_LENGTH+INDEX_LENGTH),0) FROM "
@@ -347,7 +512,9 @@ class Manager:
                         "--routines", "--triggers", "--events", "--hex-blob", "--set-gtid-purged=OFF",
                         "--default-character-set=utf8mb4", "--skip-dump-date", db])
                 require((stage / "database.sql").stat().st_size > 0, f"Empty database dump for {name}")
-            copy_storage(source, stage / "storage", app["excludes"])
+            # Listed after the dump, so every photo the database knows is in the list.
+            media = {"path": app["media"], "files": self.media_files(app)} if app["media"] else None
+            copy_storage(source, stage / "storage", excludes)
             (stage / "config").mkdir(mode=0o700)
             for filename in app["config_files"]:
                 src = self.infra / "apps" / name / filename
@@ -366,20 +533,14 @@ class Manager:
                         "started_at": started, "finished_at": dt.datetime.now(dt.timezone.utc).isoformat(),
                         "database": app["database"], "schema": schema, "owner": app["owner"],
                         "stored_objects": stored_objects,
-                        "images": self.images(name), "files": files, "directories": directories,
+                        "images": self.images(name), "files": files, "directories": directories, "media": media,
                         "consistency": "online; files and SQL are not atomic"}
             write_json(stage / "manifest.json", manifest)
-            recipients = self.config.get("age_recipients", [])
-            require(recipients and all(isinstance(r, str) and r.startswith("age1") for r in recipients),
-                    "Configure age public recipients first")
-            argv = ["age"]
-            for recipient in recipients:
-                argv += ["--recipient", recipient]
             destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             partial = destination.with_suffix(destination.suffix + ".partial")
             try:
                 with partial.open("xb") as out, tempfile.TemporaryFile() as err:
-                    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=out, stderr=err)
+                    proc = subprocess.Popen(self.age(), stdin=subprocess.PIPE, stdout=out, stderr=err)
                     try:
                         with tarfile.open(fileobj=proc.stdin, mode="w|gz", compresslevel=6) as archive:
                             for p in sorted(stage.rglob("*")):
@@ -514,6 +675,13 @@ class Manager:
             require(info["remote"].startswith(self.remote_path() + "/"), "Last upload belongs to a different Drive destination")
             require(self.rclone("cat", info["remote"] + "/COMPLETE").decode().strip() == info["sha256"],
                     "Latest remote completion marker is missing or corrupt")
+        for name in [name for name, spec in self.config.get("apps", {}).items() if spec.get("media")]:
+            receipt = self.root / f"state/media-{name}.json"
+            if not receipt.exists():
+                issues.append(f"No Drive copy of the media files of {name} has been recorded")
+            elif (dt.datetime.now(dt.timezone.utc)
+                  - dt.datetime.fromisoformat(read_json(receipt)["created_at"])).total_seconds() > 26 * 3600:
+                issues.append(f"The Drive copy of the media files of {name} is older than 26 hours")
         if shutil.disk_usage(self.root).free < self.reserve:
             issues.append("VPS free disk space is below the configured reserve")
         quota = json.loads(self.rclone("about", self.remote.split(":", 1)[0] + ":", "--json"))
@@ -848,17 +1016,26 @@ class Manager:
                 if args.with_config:
                     app = dict(app, restore_images=self.validate_config_restore(
                         app, payload, current_images, args.allow_image_mismatch))
+                download, lost = self.missing_media(app, info)
                 print(f"Restore {args.app} from {info['run']}\nDatabase: {app['database'] or '(none)'}\n"
                       f"Storage: {self.volumes / args.app / 'storage'}\nRestore app configuration: {args.with_config}\n"
                       "The selected app and its workers will stop. Redis and other apps will not be restored.", flush=True)
+                if app["media"]:
+                    listed = len(info["media"]["files"])
+                    print(f"Media files: {listed - len(download) - len(lost)} already on this server, "
+                          f"{len(download)} to download from Drive, {len(lost)} in neither place", flush=True)
+                    for path in sorted(lost)[:20]:
+                        print(f"  in neither place: {path}", flush=True)
                 if args.verify_only:
                     print("Archive and target verified; no services stopped and no live data changed")
                     return
                 require(sys.stdin.isatty(), "Live restore requires an interactive terminal; use --verify-only for unattended checks")
                 require(input(f"Type RESTORE {args.app} to replace its data: ") == f"RESTORE {args.app}", "Restore cancelled")
-                self.apply_restore(app, payload, info, args.with_config)
+                with tempfile.TemporaryDirectory(dir=self.volumes / args.app, prefix=".restore-media-") as folder:
+                    self.download_media(app, download, args.identity, Path(folder))
+                    self.apply_restore(app, payload, info, args.with_config, Path(folder))
 
-    def apply_restore(self, app, payload, info, with_config):
+    def apply_restore(self, app, payload, info, with_config, media=None):
         name = app["name"]
         active = self.running_services(name)
         require(set(active) <= set(app["services"]), "Unexpected running service in app project")
@@ -894,13 +1071,9 @@ class Manager:
             if app["laravel"]:
                 for folder in ("logs", "framework/cache/data", "framework/sessions", "framework/views"):
                     (replacement / folder).mkdir(parents=True, exist_ok=True, mode=0o755)
-            uid, gid = app["owner"]
             for p in [replacement, *replacement.rglob("*")]:
                 require(not p.is_symlink(), "Unsafe restore path")
-                if os.geteuid() == 0:
-                    os.chown(p, uid, gid)
-                else:
-                    require((p.stat().st_uid, p.stat().st_gid) == (uid, gid), "Root is required to restore container ownership")
+                set_owner(p, app["owner"])
                 if p.is_dir():
                     relative_dir = "storage" + ("/" + p.relative_to(replacement).as_posix() if p != replacement else "")
                     os.chmod(p, info["directories"].get(relative_dir, 0o755))
@@ -917,6 +1090,8 @@ class Manager:
             except BaseException:
                 old.rename(storage)
                 raise
+            if app["media"]:
+                self.place_media(app, old, media)
             if with_config:
                 for p in sorted((payload / "config").rglob("*")):
                     if p.is_file():
@@ -950,8 +1125,8 @@ class Manager:
 
 
 COMMAND_HELP = {
-    "run": "Capture the configured apps online, upload to Drive and prune verified local sets",
-    "upload": "Retry uploading complete local sets to Drive",
+    "run": "Capture the configured apps online, upload to Drive, prune verified local sets and copy new media files",
+    "upload": "Retry uploading complete local sets and new media files to Drive",
     "check": "Check configuration, database coverage, encryption, Drive access and free space",
     "health": "Check backup age, the latest Drive copy and storage capacity",
     "list": "List complete backup sets and their run IDs",
@@ -1139,8 +1314,10 @@ def main(argv=None):
                         manager.notify("Pending uploads could not finish; attempting today's local backup with disk reserve enforced")
                     manager.create_set()
                     manager.upload_pending()
+                    manager.upload_media()
                 elif args.command == "upload":
                     manager.upload_pending()
+                    manager.upload_media()
                 elif args.command == "restore":
                     manager.restore(args)
                 elif args.command == "health":
@@ -1148,17 +1325,14 @@ def main(argv=None):
                 else:
                     for binary in ("docker", "age", "rclone"):
                         require(shutil.which(binary), f"Missing dependency: {binary}")
-                    require(config.get("age_recipients"), "Configure age recipients")
                     with tempfile.TemporaryFile() as out:
-                        encryption = ["age"]
-                        for recipient in config["age_recipients"]:
-                            encryption += ["-r", recipient]
-                        run(encryption, data=b"backup preflight\n", output=out)
+                        run(manager.age(), data=b"backup preflight\n", output=out)
                     manager.database_inventory()
                     manager.rclone("lsf", manager.remote, "--max-depth", "1")
                     space(manager.root, 0, manager.reserve)
                     for name, app in manager.apps().items():
-                        print(f"{name}: database={app['database'] or '(none)'}, owner={app['owner']}")
+                        print(f"{name}: database={app['database'] or '(none)'}, owner={app['owner']}"
+                              + (f", media={app['media']}" if app["media"] else ""))
                     print("Preflight passed; no app data changed")
         elif args.command == "list":
             for info in manager.catalog(args.source, args.date, args.run, args.app):
@@ -1181,6 +1355,8 @@ def main(argv=None):
                     info = manager.extract(archive, args.identity, destination, args.app,
                                            catalog["run"] if catalog else None)
                     print(f"Unpacked {info['app']} ({info['run']}) into {destination}; live data unchanged")
+                    if info.get("media"):
+                        print(f"Its {len(info['media']['files'])} media files are on Drive, not in the archive; see backups/README.md")
         return 0
     except BusyError as e:
         if args.command == "upload":
