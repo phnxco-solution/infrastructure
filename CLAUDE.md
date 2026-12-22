@@ -89,6 +89,7 @@ Two Docker networks:
 | gift-site-landing | poklonisajt.rs (separate CF zone); www and pokloni-sajt.phnx-solution.com redirect to it | Node 22 static site + Gmail inquiry form (no DB) |
 | endlessly-landing | sajtzadvoje.rs (separate CF zone); www and sajt-za-dvoje.phnx-solution.com redirect to it | Nuxt 4 prerendered landing + Gmail inquiry form (no DB) |
 | pero | pero.phnx-solution.com | Laravel 13 + Inertia v3 (Vue 3, SSR) + MCP server |
+| sajt-za-dvoje | studio.sajtzadvoje.rs and every other subdomain of sajtzadvoje.rs, except www | Laravel 13 + Inertia v3 (Vue 3), photos and videos (ImageMagick, FFmpeg) |
 | busola-landing | busola.phnx-solution.com | Nuxt 4 prerendered landing + Gmail contact form (no DB) |
 | uptime-kuma | status.phnx-solution.com | Uptime monitoring |
 

@@ -19,6 +19,11 @@ entryPoints:
     address: ":443"
     http:
       tls: {}
+    # The time a whole request may take to arrive. A phone on a weak connection needs more than the
+    # default 60s for one 5 MB piece of a video.
+    transport:
+      respondingTimeouts:
+        readTimeout: 300s
     forwardedHeaders:
       trustedIPs:
         # Cloudflare IPv4
