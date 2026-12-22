@@ -41,7 +41,7 @@ compose by hand and copy the closest existing app:
 
 | Shape | Model |
 |---|---|
-| Any containerised HTTP service | `apps/blogmana` — one service, labels, healthcheck |
+| Any containerised HTTP service | `apps/voucher-tracker` — one service, labels, healthcheck |
 | Static files, no build step | plain `nginx:1.30-alpine` + a read-only volume (`/opt/volumes/apps/<name>/public:/usr/share/nginx/html:ro`). No image, no deploy workflow, no GHCR. |
 | Third-party image | `uptime-kuma` in the root `docker-compose.yml` |
 

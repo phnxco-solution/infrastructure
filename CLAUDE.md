@@ -49,7 +49,6 @@ moving to a new one are covered in `README.md` (Critical Gotchas, VPS-to-VPS Mig
 |-----|--------|------|
 | mega-catering | app.megacatering.rs (separate CF zone) | Laravel 13 + Vue 3 |
 | phnx-solution | phnx-solution.com; phnx.rs and www (separate CF zone) redirect to it | Nuxt 4 prerendered landing + Gmail contact form (no DB) |
-| blogmana | mana.phnx-solution.com | Nuxt 4 SSR + MySQL (Drizzle) |
 | unimaginable | unimaginable.rs + api.unimaginable.rs (separate CF zone) | Laravel 13 (API + landing) |
 | voucher-tracker | voucher-tracker.phnx-solution.com | Nuxt 4 SSR + MySQL (Drizzle) |
 | gift-site-landing | poklonisajt.rs (separate CF zone); www and pokloni-sajt.phnx-solution.com redirect to it | Node 22 static site + Gmail inquiry form (no DB) |

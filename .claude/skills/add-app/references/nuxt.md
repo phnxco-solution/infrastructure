@@ -1,8 +1,8 @@
 # Nuxt SSR apps
 
-Source files: `templates/nuxt/`. Live examples: `apps/voucher-tracker` and `apps/blogmana`
-(SSR with MySQL), `apps/phnx-solution` and `apps/busola-landing` (prerendered pages plus a
-contact form, no database).
+Source files: `templates/nuxt/`. Live examples: `apps/voucher-tracker` (SSR with MySQL),
+`apps/phnx-solution` and `apps/busola-landing` (prerendered pages plus a contact form, no
+database).
 
 ## Shape
 
@@ -72,11 +72,7 @@ docker compose run --rm -T --label autoheal=False web ./node_modules/.bin/drizzl
 serves traffic. `autoheal=False` because the one-off container carries the web health check
 without a server.
 
-Differences between the live apps that are deliberate, not drift:
-
-- `blogmana` rewrote its entrypoint to migrate on **every** start, and keeps the deploy
-  step too. Idempotent — drizzle-kit tracks applied migrations in `__drizzle_migrations`.
-- The landing apps have no migrate step: no database, no `backend` network.
+The landing apps have no migrate step on purpose: no database, no `backend` network.
 
 ## Logging
 
