@@ -126,7 +126,7 @@ After the first release:
    mail too.
 3. Upload a photo from an iPhone (HEIC), one from Android and a ten-minute 4K video, and note how long
    the video takes. One that needs more than 50 minutes fails. Locally, on a core and a half, a second
-   of 4K took about five.
+   of 4K took about five; `videos` has about half of that on the VPS, so expect ten or more.
 4. Open the site on a phone with its password and seek in the video.
 5. Stop MySQL for a moment only when no other app minds, and see that `/up` fails.
 
@@ -188,8 +188,8 @@ registration, preflight, the first uploaded set and a restore test are pending.
   `videos`, while the sites already run the new version; its GitHub job waits.
 - **A killed worker heals by itself.** Its job starts again after about an hour, which is why the
   kernel is told to pick the media workers first when memory runs out (`oom_score_adj`).
-- **Rendering gives way to pages.** The media workers have low `cpu_shares`, and `videos` at most a
-  core and a half.
+- **Rendering gives way to pages.** The media workers have low `cpu_shares`, and `videos` at most
+  0.8 of the VPS's only core. Docker refuses to start a container that asks for more than there is.
 - **nginx runs as uid 82**, like PHP, because the app keeps the photos' folders private to it. It
   mounts the whole storage read-only: a mount of `app/media` alone would keep showing the old folder
   after a restore.

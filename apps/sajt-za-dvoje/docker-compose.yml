@@ -144,7 +144,7 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "1.5"
+          cpus: "0.8"
           memory: 768M
 
   scheduler:
