@@ -37,7 +37,6 @@ infrastructure/
 ├── .env.example             # Template for secrets
 ├── apps/                    # Per-app production compose + .env (gitignored)
 │   ├── mega-catering/
-│   ├── endlessly/
 │   └── phnx-solution/
 ├── traefik/
 │   ├── traefik.yml          # Entrypoints, Cloudflare IPs, Docker provider
@@ -84,7 +83,7 @@ Hard-won notes from real provisioning + migration. Read these first — each one
 
 7. **Own the repo as `deploy`; never the volumes.** If you clone/pull/edit `/opt/infrastructure` as root, fix it: `sudo chown -R deploy:deploy /opt/infrastructure`. **Never** `chown -R /opt/volumes` — MySQL/Redis data is owned by container UIDs (`999`) and they refuse data dirs they don't own.
 
-8. **Log into GHCR on the VPS as `deploy`** before pulling app images (see [GHCR login](#log-into-ghcr-on-the-vps)). Without it, `docker compose pull` fails with `unauthorized` and apps never start.
+8. **Log into GHCR on the VPS as `deploy`** before pulling app images by hand (see [GHCR login](#log-into-ghcr-on-the-vps)). Without it, `docker compose pull` fails with `unauthorized`. Deploys bring their own token.
 
 9. **Don't repoint DNS until the apps are actually running on the target box.** With the Cloudflare-only firewall + Traefik, an unknown host just returns 404 — if DNS points at a VPS where the app container isn't up yet, that site is down.
 
@@ -282,62 +281,29 @@ Repeat for each app with its own database and user.
 
 ## Adding a New App
 
-Once the infrastructure is running, follow these steps to add any new app.
+Use the **`add-app` skill**: run `/add-app` in Claude Code, or ask it to add a new app. It
+works out what the app needs, writes the Docker files, the pipeline and the production
+compose from [`templates/`](templates/), verifies the stack locally, commits both repos and
+prints the steps only you can do.
 
-### 1. Scaffold the app
+By hand, follow the same files in order:
 
-Use the **`add-app` skill** — run `/add-app` in Claude Code, or just ask it to add a new
-app. It works out what the app actually needs, writes the Docker files and the production
-compose, verifies the stack runs locally, commits both repos, and prints the manual steps.
+1. [`detect.md`](.claude/skills/add-app/references/detect.md): what the app needs. Copying a
+   template as it is gives you images that don't build or services the app doesn't have.
+2. [`laravel.md`](.claude/skills/add-app/references/laravel.md),
+   [`nuxt.md`](.claude/skills/add-app/references/nuxt.md) or
+   [`spa.md`](.claude/skills/add-app/references/spa.md), with
+   [`ci.md`](.claude/skills/add-app/references/ci.md) for the pipeline.
+3. [`verify.md`](.claude/skills/add-app/references/verify.md): prove it runs before it ships.
+4. [`handoff.md`](.claude/skills/add-app/references/handoff.md): VPS directories and ownership,
+   database, `.env`, backups, GitHub secrets, first deploy and DNS, plus what each deploy
+   failure means.
 
-The templates are file **sources** it copies and customises:
+### Log into GHCR on the VPS
 
-**[Laravel](templates/laravel/)** — Laravel + Vue. See [`templates/laravel/README.md`](templates/laravel/README.md).
-
-**[Nuxt](templates/nuxt/)** — Nuxt 3/4 SSR. See [`templates/nuxt/README.md`](templates/nuxt/README.md).
-
-**[SPA](templates/spa/)** — static / Vite SPA. See [`templates/spa/README.md`](templates/spa/README.md).
-
-The old `init.sh` scripts were removed: they only did the easy half (`cp` + `sed`) while
-the real work is detecting what the app needs and proving it runs. Copying a template
-verbatim is how you get a frontend stage that can't build the app.
-
-To do it by hand, read `.claude/skills/add-app/references/detect.md` first.
-
-### 2. Set up GitHub Secrets
-
-Add these secrets to the app's GitHub repo:
-
-| Secret | Value |
-|--------|-------|
-| `VPS_HOST` | Your VPS IP address |
-| `VPS_USER` | `deploy` |
-| `VPS_SSH_KEY` | Contents of the deploy user's private SSH key |
-| `VPS_PORT` | `41922` |
-| `VPS_KNOWN_HOSTS` | The VPS's SSH host keys: `ssh-keyscan -p 41922 <VPS_HOST>` |
-
-The deploy runs `docker/deploy.sh` over plain SSH with those host keys pinned, so the deploy
-key and the job's token can only ever reach this VPS. Scan against the exact `VPS_HOST` value
-(a hostname and an IP don't match), and compare the result with your own `~/.ssh/known_hosts`.
-The VPS pulls the app's images with the workflow's own short-lived `GITHUB_TOKEN`, so no
-registry token is stored in the repo.
-
-### 3. Set up on the VPS
-
-```bash
-# Pull the infrastructure repo to get the new compose file (as deploy)
-cd /opt/infrastructure && git pull
-
-# Create storage directory
-mkdir -p /opt/volumes/apps/<app-name>/storage/{app/public,framework/{cache/data,sessions,views},logs}
-
-# Create the production .env next to the compose file
-nano /opt/infrastructure/apps/<app-name>/.env
-```
-
-#### Log into GHCR on the VPS
-
-App images are private (`ghcr.io/phnxco-solution/*`), so the VPS must authenticate before it can pull them. **One-time per VPS, run as `deploy`** (the user that runs `docker compose`, so the credentials land in its `~/.docker/config.json`):
+App images are private (`ghcr.io/phnxco-solution/*`). Deploys pull them with their
+workflow's own token, but pulling by hand and `migrate-unpack.sh` need a login. Do it once
+per VPS, **as `deploy`**, the user that runs `docker compose`:
 
 ```bash
 # Create a classic PAT with read:packages scope (authorize SSO for the org if enabled), then:
@@ -345,71 +311,7 @@ echo 'ghp_yourtoken' | docker login ghcr.io -u YOUR_GITHUB_USERNAME --password-s
 docker pull ghcr.io/phnxco-solution/<app-name>:latest   # confirm it works
 ```
 
-> Without this, `docker compose pull` (step 6, and `migrate-unpack.sh`) fails with `unauthorized` and the app never starts.
-
-**Key .env changes for Docker:**
-
-```env
-DB_HOST=mysql
-DB_DATABASE=<your-database>
-DB_USERNAME=<your-db-user>
-DB_PASSWORD=<your-db-password>
-
-REDIS_HOST=redis
-REDIS_PASSWORD=<same password from infrastructure .env>
-
-QUEUE_CONNECTION=redis
-CACHE_STORE=redis
-SESSION_DRIVER=redis
-```
-
-### 4. Create the database
-
-```bash
-docker exec -it mysql mysql -u root -p
-
-CREATE DATABASE <app_database>;
-CREATE USER '<app_user>'@'%' IDENTIFIED BY '<password>';
-GRANT ALL PRIVILEGES ON <app_database>.* TO '<app_user>'@'%';
-FLUSH PRIVILEGES;
-```
-
-### 5. Point DNS to your VPS
-
-In Cloudflare, add an **A record**:
-- Name: `<subdomain>` (e.g., `mega-catering`)
-- Content: your VPS IP
-- Proxy status: **Proxied** (orange cloud)
-
-### 6. Deploy
-
-Push to the `master` branch. GitHub Actions will build, push, and deploy automatically.
-
-For the first deploy, you can also trigger it manually on the VPS:
-
-```bash
-cd /opt/infrastructure/apps/<app-name>
-docker compose pull
-docker compose up -d
-```
-
-> Migrations run automatically via the entrypoint — no separate `docker compose run` needed.
-
-### 7. Verify
-
-```bash
-# Check containers are running and healthy
-cd /opt/infrastructure/apps/<app-name>
-docker compose ps
-
-# Check app responds
-curl -f https://<app-domain>/health
-
-# Check logs if something is wrong
-docker compose logs app
-docker compose logs nginx
-docker compose logs worker
-```
+Without it, those pulls fail with `unauthorized`.
 
 ---
 

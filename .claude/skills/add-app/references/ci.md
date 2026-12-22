@@ -32,7 +32,7 @@ push to main  → deploy.yml: checks (ci.yml) → build with load → smoke test
 | `persist-credentials: false` on every checkout | No job leaves a git token on disk. |
 | `runs-on: ubuntu-24.04` and `timeout-minutes` on every job | No silent runner upgrade; a hung step fails instead of burning six hours. Size the deploy timeout to the slowest real step, such as a worker's `stop_grace_period`. |
 | Deploy concurrency `deploy-production`, `cancel-in-progress: false` | Releases queue instead of overlapping, so migrations never race and none is cut off halfway. CI cancels only a superseded pull request run. |
-| `npm audit --omit=dev --audit-level=high`, `composer audit --locked` | A known vulnerability in a runtime dependency blocks the release. It really does: `unimaginable-backend`'s release on 2026-11-27 stopped at "Audit dependencies". Update the package; never drop or soften the step to get a deploy out. |
+| `npm audit --omit=dev --audit-level=high`, `composer audit --locked` | A known vulnerability in a runtime dependency blocks the release. Update the package; never drop or soften the step to get a deploy out. |
 | Only the checks the app has | One step per script in `package.json` or `composer.json` (lint, typecheck, test, Pint, Larastan). Never add a tool just to fill a step. Laravel tests run on a MySQL 8.4 service, not sqlite. |
 | Build with `load: true`, smoke-test, then push only `:<sha>` | A broken image never reaches the registry. The GHCR login comes after the smoke test. |
 | `tag-latest` after `deploy` | `latest` in the registry is what production runs, so a fresh `docker compose pull` on a new VPS never fetches a release that failed. The VPS tags its own `latest` from `:<sha>` during the deploy. |

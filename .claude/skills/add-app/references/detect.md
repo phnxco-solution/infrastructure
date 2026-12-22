@@ -1,23 +1,15 @@
 # Phase 0 — Detection
 
 Every row below replaces an assumption with evidence. Run them, then report a findings
-table. Cheap to run; each one has cost a real outage or a wrong deploy at least once.
+table.
 
-**Every command here runs from the app repo root.** `cd` there explicitly in each Bash
-call — the skill is invoked from the infra repo, so that is *not* where you start, and
-the working directory drifts between calls. Confirm before trusting any result:
-
-```bash
-cd <app repo> && pwd && ls composer.json package.json 2>/dev/null
-```
-
-**Zero hits and wrong directory look identical.** Every "no hits → delete the service"
-rule below is only valid if the directory searched actually exists. `grep -rl x app/`
-from the infra repo returns nothing — and nothing is exactly what says "this app needs no
-worker". Prove the haystack before believing the needle is absent:
+**Every command here runs from the app repo root**, while the skill starts in the infra
+repo. Zero hits and wrong directory look identical: `grep -rl x app/` from the infra repo
+returns nothing, and nothing is exactly what says "this app needs no worker". Confirm the
+directory first:
 
 ```bash
-ls -d app/ >/dev/null || echo "WRONG DIRECTORY — every result below is meaningless"
+cd <app repo> && pwd && ls -d composer.json package.json app/ 2>/dev/null
 ```
 
 ## Contents
@@ -128,11 +120,11 @@ Check the app's locale before deciding: `grep -n "APP_LOCALE" .env.example`.
 | Server port | template compose / `nuxt.config` | Traefik `loadbalancer.server.port` must match (Nuxt: 3000). |
 | Runtime env vs build env | `grep -rn "NUXT_PUBLIC_\|import.meta.env" .` | `NUXT_PUBLIC_*` are runtime; `VITE_*` bake in at build. Different failure modes. |
 | DB access | `grep -rn "drizzle\|prisma\|mysql2" package.json` | Needs the `backend` network and DB env. |
-| Static or server? | `nuxt.config` `ssr:`/`nitro.preset` | A prerendered site is nginx + a volume, not a Node service. |
+| Static or server? | `nuxt.config` `ssr:`/`nitro.preset`; `ls server/api` | A prerendered site with no server routes is nginx + a volume. With a contact form or any other route it stays a Node service, like the landing apps here. |
 
 ## Findings table
 
-Report before scaffolding. Example from the worked example:
+Report before scaffolding. For example:
 
 ```
 Stack          Laravel 13 + Vue 3 + Inertia v3

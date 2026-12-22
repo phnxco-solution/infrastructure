@@ -2,8 +2,8 @@
 
 Source files: `templates/spa/`.
 
-> Less battle-tested than `references/laravel.md`. Read off the templates and the
-> deployed composes. The Phase 0 and Phase 4 protocols are stack-agnostic — run them.
+No app on the VPS uses this template today, so check it against the templates and the
+running stack as you go.
 
 ## Shape
 
@@ -51,18 +51,17 @@ that talks to an API in this cluster proxies `/api` and `/storage` **same-origin
 that API's nginx container, rather than calling it cross-origin:
 
 ```
-unimaginable-app  ->  /api, /storage  ->  unimaginable-nginx-1:80
+<app>  ->  /api, /storage  ->  unimaginable-nginx-1:80
 ```
 
 `{{BACKEND_HOST}}` is that upstream. **It must be the container name
-(`unimaginable-nginx-1:80`), never the service name.** Service names are not unique on
-`traefik-public` — five projects publish `nginx` and four publish `web`, so `nginx:80`
-round-robins across five tenants and would proxy most of this app's API traffic into
-other people's containers. Container names (`<project>-<service>-1`) are unique.
+(`unimaginable-nginx-1:80`), never the service name.** Several projects publish `nginx` and
+several publish `web` on `traefik-public`, so `nginx:80` round-robins across all of them
+and would proxy this app's API traffic into other projects' containers. Container names
+(`<project>-<service>-1`) are unique.
 
-Check which network actually connects the two, and don't just copy `apps/unimaginable-app`:
-its `backend` membership is a red herring — `unimaginable`'s nginx is on `default` +
-`traefik-public`, not `backend`, so that proxy works over `traefik-public`.
+The two containers meet on `traefik-public`: the Laravel apps' nginx is not on `backend`,
+even though the SPA template's compose joins it.
 
 **This placeholder fails silently, unlike Laravel's.** It's quoted in the config
 (`set $backend_upstream "{{BACKEND_HOST}}";`), so nginx parses it happily, the container

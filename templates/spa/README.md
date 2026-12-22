@@ -27,8 +27,7 @@ locally, and creates `apps/<name>/docker-compose.yml`.
 Two shapes, and the skill needs to know which:
 
 - **SPA with a backend proxy** — same-origin `/api` and `/storage`, proxied to the API's
-  nginx (e.g. `unimaginable-app` → `unimaginable-nginx-1:80`). `{{BACKEND_HOST}}` is
-  that upstream.
+  nginx container (e.g. `unimaginable-nginx-1:80`). `{{BACKEND_HOST}}` is that upstream.
 - **Pure static SPA** — no backend; the proxy blocks come out of `nginx.conf` entirely.
 
 These are sources, not a finished setup. Everything an SPA reads from
@@ -39,8 +38,8 @@ These are sources, not a finished setup. Everything an SPA reads from
 
 | Placeholder | Where | Example |
 |-------------|-------|---------|
-| `{{APP_NAME}}` | prod compose, deploy workflow, `docker/deploy.sh`, `docker/smoke-test.yml` | `unimaginable-app` |
-| `{{APP_DOMAIN}}` | prod compose, `docker/deploy.sh` | `unimaginable.phnx-solution.com` |
+| `{{APP_NAME}}` | prod compose, deploy workflow, `docker/deploy.sh`, `docker/smoke-test.yml` | `my-spa` |
+| `{{APP_DOMAIN}}` | prod compose, `docker/deploy.sh` | `my-spa.phnx-solution.com` |
 | `{{BACKEND_HOST}}` | `docker/nginx.conf` | `unimaginable-nginx-1:80` |
 
 ## Architecture
@@ -50,12 +49,12 @@ Internet → Cloudflare → Traefik (traefik-public) → nginx (port 80)
                                                        |
                                                   /api/, /storage/   (optional)
                                                        ↓
-                                              backend network
+                                              traefik-public
                                                        ↓
                                                 <backend>-nginx-1
 ```
 
-The SPA's nginx serves static files for everything except `/api/*` and `/storage/*`, which are proxied to the backend container over the internal `backend` Docker network. The browser never sees a second origin, so no CORS configuration is needed and audio range requests, cookies, and service worker caching all just work.
+The SPA's nginx serves static files for everything except `/api/*` and `/storage/*`, which are proxied to the backend's nginx container over the `traefik-public` Docker network. The browser never sees a second origin, so no CORS configuration is needed and audio range requests, cookies, and service worker caching all just work.
 
 ## Cache Headers
 
@@ -82,21 +81,6 @@ cd /opt/infrastructure && git pull
 
 # No .env or storage volume needed — the SPA is fully self-contained.
 ```
-
-### Customizing the proxy upstream
-
-Open `docker/nginx.conf` and change the `proxy_pass http://...` directives if your backend container name or port differs. The container name format produced by Docker Compose v2 is `<project>-<service>-<index>` (e.g., the Laravel template's nginx becomes `<app>-nginx-1`).
-
-For more stable cross-project routing, add a network alias on the backend nginx in its compose file:
-
-```yaml
-networks:
-  backend:
-    aliases:
-      - <app>-backend
-```
-
-Then proxy to `http://<app>-backend` from the SPA.
 
 ### Memory
 

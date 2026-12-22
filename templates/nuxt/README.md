@@ -25,7 +25,7 @@ See `.claude/skills/add-app/references/nuxt.md`.
 | File | Purpose |
 |------|---------|
 | `docker/Dockerfile` | Multi-stage: development, build, production |
-| `docker/entrypoint.sh` | Runs drizzle-kit migrations on startup |
+| `docker/entrypoint.sh` | Migrates on startup outside production, writes the daily log files in production |
 | `docker/docker-compose.prod.yml` | Production compose with Traefik labels |
 | `docker-compose.yml` | Local development (app + MySQL) |
 | `.dockerignore` | Excludes node_modules, .output, .nuxt, etc. |
@@ -41,7 +41,7 @@ See `.claude/skills/add-app/references/ci.md` for the pipeline and why each piec
 
 | Placeholder | Where | Example |
 |-------------|-------|---------|
-| `{{APP_NAME}}` | prod compose, deploy workflow, `docker/deploy.sh`, `docker/smoke-test.yml` | `endlessly` |
+| `{{APP_NAME}}` | prod compose, deploy workflow, `docker/deploy.sh`, `docker/smoke-test.yml` | `voucher-tracker` |
 | `{{APP_DOMAIN}}` | prod compose, `docker/deploy.sh` | `voucher-tracker.phnx-solution.com` |
 
 ## Local Development

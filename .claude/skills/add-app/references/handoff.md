@@ -51,31 +51,21 @@ sudo chown -R 82:82 /opt/volumes/apps/<name>/storage
 `docker run --rm <base-image> id www-data`). `setup.sh` only creates `/opt/volumes/apps`,
 never the per-app tree.
 
-**Node apps: different UID, and the owner is a number, not a name.** The nuxt template
-ends `USER node` = uid **1000**. `deploy` is **not** uid 1000 on this VPS — `usanzadunje`
-holds 1000 and `deploy` is **1001**. So neither `sudo mkdir` (root) nor creating the tree
-as `deploy` (1001) produces a writable directory. **Chown by number:**
+**Node apps: chown by number.** The nuxt template ends `USER node` = uid **1000**, which on
+this VPS is `usanzadunje`; `deploy` is **1001**. So neither `sudo mkdir` (root) nor creating
+the tree as `deploy` produces a writable directory:
 
 ```bash
-mkdir -p /opt/volumes/apps/<name>/{storage,logs}
-chown -R 1000:1000 /opt/volumes/apps/<name>          # 1000 = node, NOT deploy
+sudo mkdir -p /opt/volumes/apps/<name>/{storage,logs}
+sudo chown -R 1000:1000 /opt/volumes/apps/<name>
 ```
 
-Never take the uid on faith — read it off the box and off an app that already works:
+With the wrong owner **nothing tells you**: reads work, so the site renders and the
+healthcheck passes, while daily logs and anything written to `/app/storage` are lost. Check
+it once the container is up:
 
 ```bash
-id -u deploy                                          # 1001 here, not 1000
-docker compose exec -T web id                         # what the container actually runs as
-stat -c '%u:%g %n' /opt/volumes/apps/endlessly/storage # what a working app looks like
-```
-
-Getting this wrong is destructive by omission: the container can't write and **nothing
-tells you** — the `/` healthcheck still passes, Traefik still routes, the site looks
-fine. Daily logging silently writes nothing, and anything persisted to `/app/storage` is
-dropped. Mode 755 owned by the wrong uid is the nastiest version: reads and traversal
-work, so the site renders and only writes fail. Prove it instead:
-
-```bash
+docker compose exec -T web id                          # what the container runs as
 docker compose exec -T web touch /app/storage/.probe && echo writable
 ```
 
@@ -167,31 +157,26 @@ failure there leaves the service down rather than on an older image.
 
 ## 5. DNS last
 
-Cloudflare **proxied** A record → VPS IP. Per the project's own gotcha, don't point a
-host until its containers are up, or Traefik answers 404.
-
-Cert work depends on the host's **label depth**, not just its zone. A wildcard covers one
-label: `app.phnx-solution.com` needs nothing, `api.app.phnx-solution.com` is outside both
-Universal SSL and the origin cert and serves a **526**. Flatten it to
-`app-api.phnx-solution.com` — that's what commit `2a06db0` did, and it's cheaper than a
-cert. Agree the hostname in Phase 1, before anything is built.
-
-A separate zone usually needs its own origin cert on the VPS plus an entry in
-`traefik/dynamic/tls.yml` — but not always: `unimaginable.rs` runs without one, which
-works only where the zone's Cloudflare SSL mode is Full rather than Full (strict). Check
-the mode.
+Cloudflare **proxied** A record → VPS IP, once the containers are up; before that Traefik
+answers 404. For a separate zone, the origin cert from Phase 3 has to be on the VPS first.
 
 ## Post-deploy check
 
 ```bash
 cd /opt/infrastructure/apps/<name>
 docker compose ps                              # all healthy, nothing restarting
-docker compose exec -T app php artisan about   # env, DB, cache, queue, session
+docker compose exec -T app php artisan about   # Laravel: env, DB, cache, queue, session
 curl -sI https://<domain> | head -1
 ```
 
-`php artisan about` is the one that matters — it catches the whole silent-default class
-in a single call. A restarting `worker` almost always means the cache driver is wrong.
+On Laravel, `php artisan about` is the one that matters: it catches the whole
+silent-default class in a single call. A restarting `worker` almost always means the cache
+driver is wrong.
+
+Node and SPA apps have no artisan and their service is `web`. Check the required
+non-secret runtime settings by name; do not dump the full environment, which contains
+credentials. Anything baked at build time can only be confirmed by reading the built output
+or the page itself.
 
 For an included app, finish the backup checks from `references/backups.md`: preflight
 plus a successful uploaded set listing the app. Report the actual result or the exact
@@ -250,6 +235,4 @@ No scheduler: <the evidence — no Schedule:: anywhere>.
 <what this app does that the template doesn't expect, and why>
 ```
 
-Record the *evidence* for each decision, not just the decision. "No scheduler" is a
-claim; "no `Schedule::` anywhere, `app/Console/Commands` empty" is a fact someone can
-re-check in a year.
+Record the *evidence* for each decision, so someone can re-check it in a year.

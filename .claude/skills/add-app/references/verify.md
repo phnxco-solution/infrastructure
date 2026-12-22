@@ -1,10 +1,8 @@
 # Phase 4 — Verify
 
-Mandatory before committing. A green build is not verification: in the worked example
-`build-and-push` succeeded in CI while SSR rendered the wrong language, every page title
-said "Laravel", and every signed email link 403'd.
-
-Report what was **observed**. "Should work" is not a result.
+Mandatory before committing. A green build is not verification: it passes while SSR renders
+the wrong language, every page title says "Laravel" and every signed email link 403s.
+Report what was **observed**.
 
 ## Contents
 
@@ -15,7 +13,7 @@ Report what was **observed**. "Should work" is not a result.
 - [5. Prove the failure modes](#5-prove-the-failure-modes)
 - [6. Don't break their checks](#6-dont-break-their-checks)
 - [7. The pipeline](#7-the-pipeline)
-- [Clean up](#clean-up)
+- [Clean up](#clean-up--on-every-exit-not-just-success)
 
 ## 1. Build every target
 
@@ -62,10 +60,8 @@ confirm you're about to probe what you just built, not a survivor:
 docker image inspect "$V-production" --format 'built {{.Created}}'   # must be seconds ago
 ```
 
-If a probe result looks too good, check that timestamp before believing it.
-
 **Nuxt** builds `--target production` from `docker/Dockerfile` — one image, and only ever
-one. Even the sidecar shape (`apps/endlessly`) builds no nginx image: it runs stock
+one. Even an nginx sidecar needs no image of its own: it runs stock
 `nginx:1.30-alpine` with a config mounted from the infra repo.
 
 **SPA** builds `-f docker/Dockerfile.nginx` only — there is no `docker/Dockerfile`.
@@ -96,8 +92,6 @@ being tested.
 MySQL 8.4, and migrations are exactly where the two diverge: anything MySQL-specific
 (`fullText()`, JSON columns, generated columns, an `ALTER` sqlite can't do) either fails
 here and reports a problem the app doesn't have, or passes here and fails on the VPS.
-Verifying against a different engine than you deploy is how `migrate` reported 18
-successful migrations into a throwaway sqlite file while the real database sat empty.
 
 ```yaml
 name: verify-<name>              # not "verify" — two onboardings would reconcile each other
@@ -207,9 +201,8 @@ docker run --rm -e APP_URL=https://<domain> \
   "$V-production" php /tmp/probe.php
 ```
 
-Read the **exit code**, not the tail of the output — and don't pipe it through `tail`,
-which replaces the status with `tail`'s own. That mistake has already produced a
-confident "exit 0" from a failed build twice today.
+Read the **exit code**, and don't pipe the probe or a build through `tail`, which replaces
+the status with `tail`'s own.
 
 **Config resolution** — prove each env var you introduced actually lands:
 
@@ -217,9 +210,6 @@ confident "exit 0" from a failed build twice today.
 docker run --rm -e INERTIA_SSR_URL=http://x-ssr:13714 "$V-production" \
   php artisan tinker --execute="dump(config('inertia.ssr'), (new Inertia\Ssr\BundleDetector)->detect());"
 ```
-
-> Rebuild before probing. A stale image is the likeliest cause of a confusing result —
-> if a config change appears not to have taken, check that first.
 
 ## 5. Prove the failure modes
 
@@ -247,8 +237,7 @@ work mid-session.
 
 Run the app's own `docker/smoke-test.sh` against the images built in step 1, prove it
 fails on a deliberately broken image, and lint the workflows and scripts. The commands are
-in `references/ci.md`. A smoke test that has never failed proves nothing about the one
-that will.
+in `references/ci.md`.
 
 ## Clean up — on every exit, not just success
 
@@ -268,5 +257,3 @@ Then **say what you're leaving behind that git won't surface**:
   silently leaving `bootstrap/app.php` modified is worse than changing nothing at all.
 - **Build artifacts** (`bootstrap/ssr/`, `public/build/`) — gitignored and harmless.
   Mention them; don't `rm -rf` them.
-
-If port 8088 is taken, pick another and say which — never kill whatever holds it.

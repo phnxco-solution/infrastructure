@@ -21,9 +21,7 @@ Work spans two repos and it is easy to run a command in the wrong one:
   `~/Projects/www/personal/<app>`.
 
 Phase 0's checks run **in the app repo**. Phase 3 writes to the **infra repo**. Phase 4
-builds from the app repo but mounts files out of the infra repo. Use absolute paths
-rather than leaning on cwd, and `cd` explicitly in each Bash call — working directory
-persists between calls and drifts.
+builds from the app repo but mounts files out of the infra repo. Use absolute paths.
 
 Never assume the app repo's directory name is the app name: `~/…/personal/phnx-solution`
 is an unrelated workspace, while the deployed `phnx-solution` app builds from
@@ -54,8 +52,8 @@ painful to change later.
    build time is a build arg, not a baked file.
 4. **Make the backup decision explicit.** Add each new project to backups as part of
    onboarding. If coverage is unclear or an exclusion is proposed, ask the user and
-   record the answer; never silently omit a project. Respect existing exclusions:
-   `phnx-solution` remains deployed but is intentionally excluded from app backups.
+   record the answer; never silently omit a project. The existing exclusions are listed
+   in the infra repo's `CLAUDE.md`.
 
 ## Claim the name, and check it isn't already done
 
@@ -74,8 +72,8 @@ ls <app-repo>/docker/ <app-repo>/docker/deploy.sh <app-repo>/.github/workflows/d
 Anything present → this is an **edit, not a scaffold**. Diff the live file against what
 you'd generate, change only what was asked, skip the CLAUDE.md row. **Never regenerate
 `apps/<name>/docker-compose.yml` from the template**: the live one carries hand-tuned
-services the template has never heard of (`unimaginable`'s `content-worker` with
-`--timeout=1500` and `stop_grace_period: 1530s`). Dropping a service from that file isn't
+services the template has never heard of (`unimaginable`'s `horizon` with its
+`stop_grace_period: 1530s`). Dropping a service from that file isn't
 a diff the user can review away — the next deploy's `--remove-orphans` kills the running
 container, mid-job.
 
@@ -98,8 +96,6 @@ Read `references/detect.md` and run every check. Report a short findings table b
 touching anything: stack, services needed, PHP extensions, build-time env, health path,
 and any template assumption this app breaks.
 
-Do not skip checks because the app "looks standard".
-
 ## Phase 1 — Ask
 
 Ask **only** what detection cannot answer. Use the available question tool or a concise
@@ -114,10 +110,10 @@ limits are ceilings, not usage.
 
 ## Phase 2 — Scaffold the app repo
 
-Read the stack reference: `references/laravel.md`, `references/nuxt.md`, or
-`references/spa.md`. Copy from `templates/<stack>/` and **customise against Phase 0** —
-drop services the app doesn't need, trim extensions it doesn't use, fix the frontend
-stage if its build needs PHP.
+Read the stack reference (`references/laravel.md`, `references/nuxt.md`, or
+`references/spa.md`) and the file list in `<infra>/templates/<stack>/README.md`. Copy from
+`templates/<stack>/` and **customise against Phase 0**: drop services the app doesn't
+need, trim extensions it doesn't use, fix the frontend stage if its build needs PHP.
 
 Confirm the app's default branch matches the deploy workflow trigger (`master` vs `main`).
 
@@ -139,26 +135,19 @@ An app that already has its own CI keeps it: merge these practices in, don't clo
 **TLS — count the labels in the host.** A wildcard matches exactly one label. So
 `app.phnx-solution.com` rides the default `origin.pem` and needs nothing, but
 `api.app.phnx-solution.com` is **two** labels deep, outside both Cloudflare's Universal
-SSL and the origin cert, and serves a 526.
+SSL and the origin cert, and serves a 526. **Flatten the host to a single label**
+(`app-api.phnx-solution.com`) rather than issuing a cert. Say so in Phase 1 if the domain
+the user asks for is multi-label; it's much cheaper to agree the hostname before anything
+is built.
 
-This repo already hit it — commit `2a06db0`, *"flatten host to
-unimaginable-api.phnx-solution.com for Universal SSL coverage"*. **Flatten the host to a
-single label** (`app-api.phnx-solution.com`) rather than issuing a cert. Say so in Phase 1
-if the domain the user asks for is multi-label; it's much cheaper to agree the hostname
-before anything is built.
-
-A separate zone (`megacatering.rs`) generally needs its own origin cert plus an entry in
-`traefik/dynamic/tls.yml`. Not always, though: `unimaginable.rs` runs with `tls=true` and
-no entry, which works only if that zone's Cloudflare SSL mode is Full rather than Full
-(strict) — the edge then doesn't validate the origin cert. Check the zone's mode instead
-of assuming either way.
+A separate zone (`megacatering.rs`) needs its own origin cert on the VPS plus an entry in
+`traefik/dynamic/tls.yml`, like every other zone listed there.
 
 ## Phase 4 — Verify (mandatory, before any commit)
 
 Follow `references/verify.md` in full. Build every target, run the stack, curl a real
 page, run the probes, then run the app's own `docker/smoke-test.sh` against the images you
-built and prove it fails on a broken one (`references/ci.md`). Report what was observed,
-not what was expected.
+built and prove it fails on a broken one (`references/ci.md`).
 
 If verification is genuinely impossible (no Docker), say so plainly and stop. Never
 commit unverified work and describe it as done.
@@ -180,49 +169,21 @@ deploy, and the Phase 6 VPS prep hasn't happened yet.
 
 ## Phase 6 — Hand off
 
-Read `references/handoff.md`. Produce, in this order:
+Read `references/handoff.md` and give the user, in this order:
 
-1. **Absolute musts** — the ordered list only the user can do (infra push, VPS prep,
-   DNS). Infra must be pushed and pulled *before* the app is pushed, or the deploy step
-   dies on a missing `apps/<name>` directory.
-2. **Secrets** — offer to run the `gh secret set` commands. Always pipe the SSH key from
-   its file (`< ~/.ssh/key`); a mangled trailing newline is the most common deploy
-   failure and produces a bare `ssh: handshake failed`.
-3. **The `.env`** — the full file, with the silent-default traps called out
-   (`references/env-contract.md`, Laravel-specific: its defaults are all
-   production-wrong). Getting `DB_CONNECTION` wrong looks like a *successful* deploy.
-   For Node apps the equivalent split is runtime `NUXT_*` vs build-time `VITE_*` —
-   `references/nuxt.md`.
-4. **The check that proves it** — stack-specific:
-   - **Laravel**: `docker compose exec -T app php artisan about` — environment,
-     database, cache, queue and session drivers in one shot.
-   - **Nuxt/SPA**: the service is `web`, and there is no artisan.
-     Check the required non-secret runtime settings by name, plus
-     `curl -sI https://<domain>`; do not dump the full environment, which contains
-     credentials. Anything baked at build time can only be confirmed by
-     reading the built output or the page itself.
-   - **Always**: `docker compose ps` — all healthy, nothing restarting. A restart loop
-     is the loudest signal you have.
-5. **Backup coverage** — included or explicitly excluded, with the template change,
-   VPS configuration step, and preflight/first-upload result or exact remaining
-   command. A template edit alone does not configure the running backup service.
+1. The ordered list only they can do: infra push, VPS prep, DNS. Infra must be pushed and
+   pulled *before* the app is pushed, or the deploy step dies on a missing `apps/<name>`
+   directory.
+2. Secrets, with an offer to run the `gh secret set` commands.
+3. The full `.env`, with its silent-default traps called out: `references/env-contract.md`
+   for Laravel, the runtime `NUXT_*` and build-time `VITE_*` split in `references/nuxt.md`
+   for Node.
+4. The post-deploy check for this stack.
+5. Backup coverage (`references/backups.md`): included or explicitly excluded, with the
+   preflight and first-upload result or the exact remaining command.
 
-## Reference map
+## Paths
 
 All `references/` and `scripts/` paths are relative to the loaded skill's own directory,
 whether it is the repo's `.claude/skills/add-app/` or an installed Codex copy. Paths
 starting with `<infra>/` refer to the separately resolved infrastructure repo.
-
-| File | Read when |
-|---|---|
-| `references/detect.md` | Phase 0, always |
-| `references/laravel.md` | Laravel/Inertia apps; file→destination map, placeholders, the Inertia SSR contract |
-| `references/nuxt.md` | Nuxt SSR apps |
-| `references/spa.md` | Static / Vite SPA apps |
-| `references/ci.md` | Phase 2 and Phase 4, every app: the pipeline, the smoke test, the rollback |
-| `references/verify.md` | Phase 4, always |
-| `references/env-contract.md` | Phase 6, and whenever a deploy "succeeds" but behaves wrong |
-| `references/handoff.md` | Phase 6, always |
-| `references/backups.md` | Phase 3 and Phase 6, every new app |
-| `scripts/probe-proxy.php` | Phase 4, any Laravel app — proves proxy and signed-URL behaviour. Run it, don't read it. |
-| `<infra>/templates/<stack>/README.md` | Phase 2 — the per-stack file list and what to customise |

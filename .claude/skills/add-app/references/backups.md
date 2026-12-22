@@ -9,8 +9,8 @@ configuration.
 
 Add each new project to backups during onboarding. Ask the user if coverage is unclear
 or an exclusion is proposed; do not silently leave it out. Record the outcome in the
-app README and deployment handoff. `phnx-solution` is already explicitly excluded by
-the user; keep its deployed app and do not re-add its backup entry.
+app README and deployment handoff. The apps the user has already excluded are listed in
+`<infra>/CLAUDE.md`; do not re-add their backup entries.
 
 An included app gets its database, persistent `storage/`, and app configuration in an
 encrypted archive. Redis, shared infrastructure, logs, and rebuildable caches are

@@ -17,7 +17,7 @@ healthy, and misbehaves. Read this whenever a deploy "succeeds" but the app is o
 
 | Key | Laravel default | Symptom when left alone |
 |---|---|---|
-| `DB_CONNECTION` | **`sqlite`** | The worst one. `DB_HOST=mysql` is *ignored*; `DB_DATABASE=<name>` is read as a **SQLite filename**. `migrate` cheerfully creates a throwaway sqlite file inside the `--rm` container and reports 18 migrations DONE — while MySQL stays empty and the running app has no database at all. Log tell: `WARN The SQLite database configured for this application does not exist` followed by `INFO Preparing database.` |
+| `DB_CONNECTION` | **`sqlite`** | The worst one. `DB_HOST=mysql` is *ignored*; `DB_DATABASE=<name>` is read as a **SQLite filename**. `migrate` creates a throwaway sqlite file inside the `--rm` container and reports every migration DONE — while MySQL stays empty and the running app has no database at all. Log tell: `WARN The SQLite database configured for this application does not exist` followed by `INFO Preparing database.` |
 | `CACHE_STORE` | `database` | Cache reads hit the DB. With sqlite the **worker crash-loops**: `select * from "cache" where "key" in (<app>-cache-illuminate:queue:restart)`. Double-quoted identifiers in a log = sqlite/pgsql, never MySQL. |
 | `SESSION_DRIVER` | `database` | Sessions in the DB instead of Redis. |
 | `QUEUE_CONNECTION` | `database` | The worker's `queue:work redis` argument overrides the connection, so the queue itself still works — which masks the fact that the cache is wrong. |
@@ -42,8 +42,7 @@ dotenv, so:
   enough, and the entrypoint's `php artisan optimize` bakes a config cache at boot. Use
   `docker compose up -d --force-recreate`.
 
-UTF-8 and quoted values do survive (`APP_NAME="Budući Klasici"` produced the correct
-`buduci-klasici-cache-` prefix).
+UTF-8 and quoted values do survive.
 
 ## The template
 

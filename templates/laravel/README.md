@@ -75,9 +75,9 @@ These need the frontend stage to run on the PHP base with `vendor/` copied in an
 Node added, rather than `node:22-alpine`. Quick tell: if the app's CI runs
 `composer install` before `npm run build`, the Docker build has to as well.
 
-`apps/buduci-klasici` is the worked example. It also folds `Dockerfile.nginx` into
-`Dockerfile` as a target, so the (now much more expensive) frontend stage is built
-once rather than once per image.
+`pero` (repo `phnxco-solution/sef-mcp`) is the worked example. It also folds
+`Dockerfile.nginx` into `Dockerfile` as a target, so the (now much more expensive)
+frontend stage is built once rather than once per image.
 
 ## Staging vs production deploys
 
@@ -126,7 +126,7 @@ nothing to back up.
 
 **Scheduler** uses `schedule:work` (foreground daemon, no cron needed). For tasks that must not run twice if you ever scale to multiple containers, add `->onOneServer()` in your schedule definitions — works out of the box with Redis as cache driver.
 
-**Both worker and scheduler** wait for the app container to be healthy before starting (`depends_on`), ensuring migrations have run. Both have healthchecks so Autoheal can restart stuck processes. The checks match `pgrep -f '[a]rtisan …'`: without the brackets pgrep finds the check's own shell and always passes.
+**Both worker and scheduler** wait for the app container to be healthy before starting (`depends_on`). Both have healthchecks so Autoheal can restart stuck processes. The checks match `pgrep -f '[a]rtisan …'`: without the brackets pgrep finds the check's own shell and always passes.
 
 **Redis queue config** — set these in your app's `config/queue.php` Redis connection:
 - `retry_after: 120` — must be greater than the worker's `--timeout=90`, otherwise jobs can execute twice

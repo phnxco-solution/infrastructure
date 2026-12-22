@@ -1,17 +1,8 @@
 # Nuxt SSR apps
 
-Source files: `templates/nuxt/`. Live examples: `apps/voucher-tracker`, `apps/endlessly`,
-`apps/blogmana`, `apps/phnx-solution`.
-
-> Less battle-tested than `references/laravel.md`: read off the templates and the deployed
-> composes, plus one build test. Run the Phase 0 and Phase 4 protocols exactly as for
-> Laravel — they're stack-agnostic — and treat anything here as a hypothesis until a
-> command's output confirms it.
-
-App repos live in `~/Projects/www/personal/`. Note `phnx-solution` there is **not** the
-app — it's an unrelated workspace. The deployed app builds from
-`phnx-solution-landing`. Match the repo to `image:` in `apps/<name>/docker-compose.yml`
-rather than trusting the directory name.
+Source files: `templates/nuxt/`. Live examples: `apps/voucher-tracker` and `apps/blogmana`
+(SSR with MySQL), `apps/phnx-solution` and `apps/busola-landing` (prerendered pages plus a
+contact form, no database).
 
 ## Shape
 
@@ -26,15 +17,13 @@ Named `web`, not `app`, deliberately: its DNS alias on the shared `traefik-publi
 network would otherwise collide with every other project's `app`. Traefik's
 `loadbalancer.server.port` must be `3000`.
 
-**That's the template's shape, not a rule.** `apps/endlessly` is an older shape that
-does have an nginx sidecar: service `app` (alias `endlessly-node`) plus `nginx`, which
-mounts the storage volume read-only at `/data` to serve uploads directly instead of
-pushing them through Nitro. If an app serves user uploads, that's the reason to add a
-sidecar — and then `nginx` is the Traefik-facing service and `/health` is its endpoint.
+**That's the template's shape, not a rule.** If an app serves user uploads, that's the
+reason to add an nginx sidecar, which mounts the storage volume read-only and serves them
+directly instead of pushing them through Nitro. Then `nginx` is the Traefik-facing service
+and `/health` is its endpoint.
 
 Networks: `traefik-public` + `backend` (drop `backend` if it touches neither MySQL nor
-Redis — `apps/phnx-solution` has no database and is on neither). Volumes: `/app/storage`
-and `/app/logs`.
+Redis, as in `apps/phnx-solution`). Volumes: `/app/storage` and `/app/logs`.
 
 ## What goes where
 
@@ -57,8 +46,8 @@ There is no `Dockerfile.nginx` and no `nginx.conf` in this template.
 
 | Assumption | Reality | Check |
 |---|---|---|
-| The app uses Drizzle | **Confirmed by build test.** The Dockerfile installs `drizzle-kit drizzle-orm mysql2` into `/migrate`, then COPYs `server/database/migrations`, `drizzle.config.ts` and `/migrate/node_modules`. `COPY --from` of a missing path is a hard failure: a non-Drizzle app dies with `ERROR: "/app/server/database/migrations": not found` after `npm run build` has already succeeded. Delete **all four** — Nitro's `.output` is self-contained, so a non-Drizzle app needs no production `node_modules`. Both blocks are marked `DRIZZLE ONLY` in the template. Worked example: `phnx-solution-landing`. | `grep -n "drizzle" package.json` |
-| It's an SSR app | A prerendered/static Nuxt is nginx + a volume, not a Node service at all. | `nuxt.config` `ssr:` / `nitro.preset` |
+| The app uses Drizzle | The Dockerfile installs `drizzle-kit drizzle-orm mysql2` into `/migrate`, then COPYs `server/database/migrations`, `drizzle.config.ts` and `/migrate/node_modules`. `COPY --from` of a missing path is a hard failure: a non-Drizzle app dies with `ERROR: "/app/server/database/migrations": not found` after `npm run build` has already succeeded. Delete **all four** — Nitro's `.output` is self-contained, so a non-Drizzle app needs no production `node_modules`. Both blocks are marked `DRIZZLE ONLY` in the template. Worked example: `phnx-solution-landing`. | `grep -n "drizzle" package.json` |
+| It needs a Node server | A prerendered Nuxt with no server routes is nginx + a volume. One with a form or API route keeps the Node service. | `nuxt.config` `ssr:` / `nitro.preset`, `server/api/` |
 | Native addons | The build stage installs `python3 make g++` for sharp/bcrypt. Drop it if nothing needs compiling. | `grep -n "sharp\|bcrypt" package.json` |
 | Health at `/` | Traefik and the container healthcheck both hit `/`. Fine unless `/` is expensive or redirects. | — |
 
@@ -81,17 +70,13 @@ docker compose run --rm -T --label autoheal=False web ./node_modules/.bin/drizzl
 
 *before* `compose up -d --wait`, so the new image migrates while the old container still
 serves traffic. `autoheal=False` because the one-off container carries the web health check
-without a server. Verified in the template and in all three Drizzle apps.
+without a server.
 
-Two deviations that are deliberate, not drift:
+Differences between the live apps that are deliberate, not drift:
 
-- `apps/endlessly` migrates service `app`, not `web` — its compose names the service
-  `app` (the older sidecar shape above). Match the service name to the compose.
 - `blogmana` rewrote its entrypoint to migrate on **every** start, and keeps the deploy
   step too. Idempotent — drizzle-kit tracks applied migrations in `__drizzle_migrations`.
-  A defensible different choice.
-- `phnx-solution` has no migrate step at all, correctly: no database, no `backend`
-  network, signups go to a flat file.
+- The landing apps have no migrate step: no database, no `backend` network.
 
 ## Logging
 
@@ -100,6 +85,10 @@ when `NODE_ENV=production`, `/app/logs` exists, **and** the command's basename i
 `dumb-init`. Change `CMD` away from `dumb-init` and daily logging silently stops. The
 `/opt/volumes/apps/<name>/logs` mount must exist or logs go nowhere; a cron in
 `setup.sh` prunes them at 14 days.
+
+An unwritable `logs/` silences `docker logs` too: `awk` dies, and everything the app prints
+goes into a dead FIFO while the healthcheck stays green. The only trace is
+`awk: can't open '/app/logs/app-…log': Permission denied` at the top of `docker logs`.
 
 ## Env
 

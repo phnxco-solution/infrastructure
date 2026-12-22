@@ -29,30 +29,19 @@ unless the app actually wants that — most apps here have their own local workf
 (`php artisan dev` + sqlite) that a MySQL compose would contradict. Skipping it also
 makes the Dockerfile's `development` target dead weight; drop that too.
 
-After substituting, prove none survive — every stack, every placeholder, not just this
-table's:
+After substituting, prove none survive:
 
 ```bash
 grep -rn "{{[A-Z_]*}}" docker/ .github/ <infra>/apps/<name>/
 ```
 
-Match the pattern, not a memorised list: SPA adds `{{BACKEND_HOST}}` and greping for
-Laravel's two returns clean while it ships.
-
-How a survivor fails is not consistent, so don't rely on noticing it:
-
-- `{{APP_NAME}}` in `deploy.yml` → pushes to a nonsense image name; in `docker/deploy.sh` →
-  the deploy pulls a nonsense image or `cd`s into a directory that doesn't exist.
-- `{{BACKEND_HOST}}` in the SPA's `nginx.conf` is **quoted** → parses fine, container
-  starts, site serves, and every `/api` and `/storage` request fails at runtime on a DNS
-  lookup for a host called `{{BACKEND_HOST}}`. Silent.
-
 ## Contents
 
 - [Image layout](#image-layout)
+- [The base stage](#the-base-stage)
 - [When the Vite build needs PHP](#when-the-vite-build-needs-php)
 - [Build-time env](#build-time-env)
-- [Trusted proxies — applies to every Laravel app here](#trusted-proxies--applies-to-every-laravel-app-here)
+- [Trusted proxies: applies to every Laravel app here](#trusted-proxies-applies-to-every-laravel-app-here)
 - [Services](#services)
 - [Queue settings that must agree](#queue-settings-that-must-agree)
 - [Inertia SSR contract](#inertia-ssr-contract)
@@ -71,16 +60,11 @@ install and vendor.
 (`base`, `composer-deps`, `frontend`, `production`, `nginx`, `ssr`) and build each image
 with `--target`. The frontend stage then builds once and every image reuses it. Give all
 targets **one shared gha cache scope** so the expensive stages are cached across runs.
-
-Drop the `development` target unless a local dev compose is actually shipped. Most apps
-here have their own local workflow (`php artisan dev` + sqlite) and a compose with MySQL
-would contradict it.
+Live example: `pero` (repo `sef-mcp`).
 
 ## The base stage
 
-Trim extensions against Phase 0 evidence, not the template's defaults (it ships gd, zip,
-bcmath and DomPDF fonts; most apps need none). Keep `pdo_mysql, mbstring, xml, dom,
-pcntl, opcache` + `redis`. `pcntl` is not optional with a worker — it handles SIGTERM.
+Trim extensions against the Phase 0 evidence (`references/detect.md` has the list to keep).
 
 **`intl` needs `icu-data-full` on Alpine.** `icu-dev` alone pulls `icu-data-en`, and ICU
 then falls back to English for any other locale — *silently*. `Number::format($n, locale:
@@ -95,9 +79,10 @@ RUN apk add --no-cache \
     ...
 ```
 
-This is the shape of bug the verify phase exists for: a passing build, a healthy
-container, and wrong output. If the app is not English-only, render a page with a
-formatted number or date in Phase 4 and read it.
+If the app is not English-only, render a page with a formatted number or date in Phase 4 and
+read it.
+
+## When the Vite build needs PHP
 
 `@laravel/vite-plugin-wayfinder` runs `php artisan wayfinder:generate` on `buildStart`.
 `laravel-vue-i18n` reads `vendor/laravel/framework/src/Illuminate/Translation/lang/`.
@@ -305,23 +290,10 @@ Start from `templates/laravel/.dockerignore`, then add every gitignored-but-loca
 artifact found in Phase 0. Non-negotiable: `public/hot`, `public/build`, `bootstrap/ssr`,
 `database/*.sqlite`.
 
-That last one is easy to miss and it corrupts the verify phase. Laravel hides it in a
-nested `database/.gitignore` (`*.sqlite*`), so it never shows in the repo root's
-`.gitignore` — but `COPY database ./database` in the production stage pulls it in, and a
-developer's local sqlite is typically hundreds of KB of real data. Consequences:
-
-- Phase 4's `touch database/database.sqlite && php artisan migrate --force` finds an
-  already-migrated file, prints **"Nothing to migrate"**, and the stack you verify serves
-  the developer's local data while looking green.
-- The image ships that data to GHCR.
-
-CI is unaffected (fresh checkout, file gitignored) — which is exactly why only the local
-verify build sees it, and exactly where the skill's "verify by running it" claim lives.
-Look for nested `.gitignore` files, not just the root one:
-
-```bash
-find . -name .gitignore -not -path "./node_modules/*" -not -path "./vendor/*"
-```
+That last one is easy to miss. Laravel ignores it in a nested `database/.gitignore`
+(`*.sqlite*`), not in the repo root's, and `COPY database ./database` in the production
+stage pulls it in, so a locally built image carries the developer's own data. CI builds from
+a fresh checkout and never sees it.
 
 Drop template lines that don't apply (`storage/clockwork`, `!.env.production`,
 `docker-compose.yml`) rather than carrying dead entries.
