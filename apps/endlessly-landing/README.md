@@ -2,8 +2,8 @@
 
 sajtzadvoje.rs: Nuxt 4 landing page ("Sajt za dvoje") plus a Gmail inquiry form.
 `www.sajtzadvoje.rs` and the old `sajt-za-dvoje.phnx-solution.com` 301 to the apex
-with the path kept. Repo: `phnxco-solution/endlessly-landing` (local:
-`~/Projects/www/personal/endlessly-landing`, branch `master`).
+with the path kept. Repo: `phnxco-solution/sajt-za-dvoje-landing` (local:
+`~/Projects/www/personal/sajt-za-dvoje-landing`, branch `master`).
 
 ## Services
 
