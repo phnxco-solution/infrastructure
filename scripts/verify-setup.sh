@@ -57,8 +57,9 @@ check "[ \$(stat -c %a /home/$DEPLOY_USER/.ssh) = 700 ]" ".ssh directory is 700"
 check "[ \$(stat -c %a /home/$DEPLOY_USER/.ssh/authorized_keys) = 600 ]" "authorized_keys is 600"
 check "passwd -S $DEPLOY_USER | grep -q ' P '" "$DEPLOY_USER has a password set (for sudo)"
 
-if grep -rqs NOPASSWD /etc/sudoers /etc/sudoers.d; then
-  fail "A sudoers file has NOPASSWD, so sudo needs no password"
+NOPASSWD=$(grep -rls NOPASSWD /etc/sudoers /etc/sudoers.d | xargs)
+if [ -n "$NOPASSWD" ]; then
+  fail "sudo without a password is allowed in: $NOPASSWD"
 else
   pass "Sudo requires a password"
 fi
@@ -76,7 +77,8 @@ check "sshd -t" "sshd config is valid"
 SSHD=$(sshd -T 2>/dev/null)
 check "grep -qx 'permitrootlogin no' <<<\"\$SSHD\"" "Root login disabled"
 check "grep -qx 'passwordauthentication no' <<<\"\$SSHD\"" "Password authentication disabled"
-check "grep -qx 'allowusers $DEPLOY_USER' <<<\"\$SSHD\"" "Only $DEPLOY_USER may log in"
+# One line per allowed user
+check "[ \"\$(grep '^allowusers ' <<<\"\$SSHD\")\" = 'allowusers $DEPLOY_USER' ]" "Only $DEPLOY_USER may log in"
 
 # =============================================================================
 echo ""
@@ -85,6 +87,7 @@ echo "=== Firewall ==="
 
 UFW=$(ufw status)
 check "grep -q 'Status: active' <<<\"\$UFW\"" "UFW is active"
+check "[[ \$(ufw status verbose) == *'deny (incoming), allow (outgoing)'* ]]" "UFW blocks whatever isn't allowed"
 check "grep -q '^$SSH_PORT/tcp' <<<\"\$UFW\"" "SSH port $SSH_PORT allowed"
 check "! grep -qE '^(22(/tcp)?|OpenSSH) ' <<<\"\$UFW\"" "Port 22 not allowed"
 check "! grep -qE '^(80|443)(/tcp)? .*Anywhere' <<<\"\$UFW\"" "No blanket HTTP/HTTPS rules"

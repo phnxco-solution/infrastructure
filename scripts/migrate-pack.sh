@@ -168,6 +168,7 @@ fi
 
 echo "=== Create staging directory ==="
 rm -rf "$STAGING_DIR"
+mkdir -m 700 "$STAGING_DIR"
 mkdir -p "$STAGING_DIR/migration"/{env/apps,app-configs,certs,backup-config,mysql,redis,uptime-kuma,apps}
 success "Staging at $STAGING_DIR"
 
@@ -398,7 +399,9 @@ success "Manifest generated"
 # =============================================================================
 
 echo "=== Create tarball ==="
-tar -czf "$OUTPUT_FILE" -C "$STAGING_DIR" migration/
+# Readable only by its owner from the start: it holds every secret
+rm -f "$OUTPUT_FILE"
+(umask 077; tar -czf "$OUTPUT_FILE" -C "$STAGING_DIR" migration/)
 TARBALL_SIZE=$(du -h "$OUTPUT_FILE" | cut -f1)
 success "Created $OUTPUT_FILE ($TARBALL_SIZE)"
 

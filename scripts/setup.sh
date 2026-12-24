@@ -100,8 +100,8 @@ for ip in "${CF_IPV4[@]}"; do
   ufw allow from "$ip" to any port 443 proto tcp
 done >/dev/null
 
-# Only once, and before Docker is installed: both reload UFW, which wipes Docker's IPv6 rules
-if [[ $(ufw status) != *"Status: active"* ]]; then
+# Only when needed, and before Docker is installed: these reload UFW, which wipes Docker's IPv6 rules
+if [[ $(ufw status verbose) != *"Status: active"*"deny (incoming), allow (outgoing)"* ]]; then
   ufw default deny incoming
   ufw default allow outgoing
   ufw --force enable

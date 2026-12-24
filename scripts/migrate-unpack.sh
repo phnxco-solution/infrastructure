@@ -124,7 +124,7 @@ success "Disk space sufficient (${AVAILABLE_MB}MB available, ~${REQUIRED_MB}MB n
 
 echo "=== Extract tarball ==="
 rm -rf "$STAGING_DIR"
-mkdir -p "$STAGING_DIR"
+mkdir -m 700 "$STAGING_DIR"
 tar -xzf "$TARBALL" -C "$STAGING_DIR"
 
 MANIFEST="$STAGING_DIR/migration/manifest.json"
