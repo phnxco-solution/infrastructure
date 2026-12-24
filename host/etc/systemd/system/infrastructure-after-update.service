@@ -1,0 +1,14 @@
+[Unit]
+Description=Start the workers that update-host.sh stopped and check the server
+ConditionPathExists=/var/lib/infrastructure/stopped-workers
+Requires=docker.service
+# Last of all on boot, so that the check sees everything running
+After=docker.service multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/infrastructure/scripts/update-host.sh --after-reboot
+StandardOutput=append:/var/log/infrastructure-update.log
+
+[Install]
+WantedBy=multi-user.target

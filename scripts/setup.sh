@@ -50,16 +50,19 @@ for user in "$ADMIN_USER" "$DEPLOY_USER"; do
     echo "Created user $user"
   fi
 
-  # Adds root's keys and never removes one: these files also hold keys that were added later, such
-  # as the one GitHub deploys with
+  # Root's keys go only to a user who has none. After that the user's own file decides, so a key
+  # that is added or removed there stays that way.
   KEYS="/home/$user/.ssh/authorized_keys"
   install -d -o "$user" -g "$user" -m 700 "/home/$user/.ssh"
-  MERGED=$(cat "$KEYS" /root/.ssh/authorized_keys 2>/dev/null | awk 'NF && !seen[$0]++' || true)
-  if [ -z "$MERGED" ]; then
-    echo "FATAL: no SSH key for $user. Put yours in /root/.ssh/authorized_keys first." >&2
-    exit 1
+  if ! grep -qs '^[^#]' "$KEYS"; then
+    if ! grep -qs '^[^#]' /root/.ssh/authorized_keys; then
+      echo "FATAL: no SSH key for $user. Put yours in /root/.ssh/authorized_keys first." >&2
+      exit 1
+    fi
+    cp /root/.ssh/authorized_keys "$KEYS"
   fi
-  install -o "$user" -g "$user" -m 600 /dev/stdin "$KEYS" <<<"$MERGED"
+  chown "$user:$user" "$KEYS"
+  chmod 600 "$KEYS"
   echo "SSH keys of $user: $(grep -c . "$KEYS")"
 
   # Set sudo password (skip if already set)
@@ -229,8 +232,10 @@ echo "=== Docker networks and firewall ==="
 docker network create traefik-public 2>/dev/null || echo "traefik-public network already exists"
 docker network create backend 2>/dev/null || echo "backend network already exists"
 
-if put etc/systemd/system/docker-cloudflare-firewall.service; then systemctl daemon-reload; fi
-systemctl enable --quiet docker-cloudflare-firewall.service
+for unit in docker-cloudflare-firewall infrastructure-after-update; do
+  if put "etc/systemd/system/$unit.service"; then systemctl daemon-reload; fi
+  systemctl enable --quiet "$unit.service"
+done
 # A UFW reload wipes Docker's IPv6 rules. Docker puts them back when it restarts, and live-restore
 # keeps the containers running meanwhile.
 ip6tables -S DOCKER-USER &>/dev/null || systemctl restart docker

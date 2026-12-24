@@ -74,7 +74,7 @@ Hard-won notes from real provisioning + migration. Read these first — each one
 
 1. **Ubuntu 22.10+ uses SSH socket activation.** `ssh.socket` owns the listen port and *ignores* the `Port` directive in `sshd_config`. `setup.sh` disables `ssh.socket`, enables `ssh.service`, and `restart`s (not `reload`) so port **41922** actually binds. If you hand-edit SSH, remember this or sshd stays on 22.
 
-2. **Your SSH key must be in _root's_ `authorized_keys` before running `setup.sh`.** The script adds root's keys to those of `usanzadunje` and `deploy`, and aborts if a user would end up with none. Most providers add it for you when you select an SSH key at VPS creation — verify with `cat /root/.ssh/authorized_keys`.
+2. **Your SSH key must be in _root's_ `authorized_keys` before running `setup.sh`.** The script copies root's keys to `usanzadunje` and `deploy` when they have none, and aborts if root has none either. Most providers add it for you when you select an SSH key at VPS creation — verify with `cat /root/.ssh/authorized_keys`.
 
 3. **Reboot after `setup.sh`.** It pulls a new kernel, and the old socket-activated `sshd` can linger on port 22 until reboot. **Before** rebooting or closing the root session, confirm `ssh -p 41922 deploy@<ip>` then `sudo whoami` works in a *second* terminal.
 
@@ -128,7 +128,7 @@ This script:
 - Installs every file under `host/` at its path on the server
 - Installs Docker, htop, ufw, fail2ban, unattended-upgrades, ipset, and the backup tools `age` and `rclone`
 - Lets containers keep running while Docker restarts (`live-restore`) and holds Docker's packages back from `apt upgrade`, so only `update-host.sh` updates them
-- Creates `usanzadunje` (your own login) and `deploy` (runs the apps) with root's SSH keys, keeping keys they already have, + sudo with password
+- Creates `usanzadunje` (your own login) and `deploy` (runs the apps) with root's SSH keys (a user who already has keys keeps just those) + sudo with password
 - Disables `ssh.socket` activation (Ubuntu 22.10+) and moves SSH to port **41922**, key-only auth, for `deploy` and `usanzadunje` only
 - Configures UFW: SSH on 41922, HTTP/HTTPS restricted to Cloudflare IPs only
 - Restricts Docker-published 80/443 to Cloudflare IPs (`DOCKER-USER` chain) — Docker bypasses UFW — and installs a systemd unit to persist it across reboots
@@ -464,22 +464,23 @@ sudo bash scripts/verify-setup.sh   # lists every difference between the server 
 ### Update the server
 
 Ubuntu's security patches install themselves. Everything else, Docker included, waits for this, and
-so does a new kernel. Pick a quiet hour, away from the backup at 03:00, and don't deploy meanwhile:
+so does a new kernel:
 
 ```bash
-sudo /opt/infrastructure/backups/backup.sh run
-
-tmux                                # keeps it going if the connection drops
 sudo bash /opt/infrastructure/scripts/update-host.sh
 ```
 
-It first stops the workers that need more than a minute to finish a job. That can take up to an
-hour, and the sites stay up. Then it updates the packages and reboots, and the sites are down only
-for the reboot. Once the server is back:
+It shows what is waiting and asks before it does anything, so run it now and then to look. Say yes
+in a quiet hour, away from the backup at 03:00, and don't deploy until it is done. It then:
 
-```bash
-sudo bash /opt/infrastructure/scripts/update-host.sh --after-reboot   # starts the workers, then verifies
-```
+1. Backs up the apps, and stops there if that fails.
+2. Stops the workers that need more than a minute to finish a job. That can take up to an hour, and
+   the sites stay up. Ctrl-C here cancels the update and starts them again.
+3. Updates the packages and reboots. The sites are down only for the reboot.
+4. Starts the workers once the server is back, and compares the server with this repo.
+
+It goes on if your connection drops. Run it again to watch it, or to see the result after the reboot;
+the whole log is in `/var/log/infrastructure-update.log`.
 
 Don't update Docker's packages any other way: Traefik would keep Docker's old socket and miss every
 new deploy until it is restarted.

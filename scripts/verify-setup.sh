@@ -148,6 +148,13 @@ else
   fail "Stopped containers: $STOPPED"
 fi
 
+UNHEALTHY=$(docker ps --filter health=unhealthy --format '{{.Names}}' | xargs)
+if [ -z "$UNHEALTHY" ]; then
+  pass "No container is unhealthy"
+else
+  fail "Unhealthy containers: $UNHEALTHY"
+fi
+
 # After Docker's packages are updated, a container that mounts the socket holds the old one until it
 # is restarted, and Traefik then misses every new deploy
 if grep -qs 'docker\.sock//deleted' /proc/[0-9]*/mountinfo; then
@@ -179,6 +186,7 @@ echo "=== Updates & Cron ==="
 check "systemctl is-active unattended-upgrades" "unattended-upgrades is running"
 check "! systemctl is-active snapd" "snapd is disabled"
 
+check "systemctl is-enabled infrastructure-after-update" "update-host.sh can finish its work after the reboot"
 if [ -f /var/run/reboot-required ]; then
   warn "Updates are waiting for a reboot: run scripts/update-host.sh in a quiet hour"
 else
