@@ -18,9 +18,9 @@ Vue 3, no server-side rendering. Repo: `phnxco-solution/sajt-za-dvoje` (local:
 | videos | `--queue=video,media`: the only one that takes videos, so one is transcoded at a time; helps with photos when there is none |
 | scheduler | `schedule:work`: empties the trash and asks again for lost renders at 03:30 UTC, sends the studio's digest on Mondays |
 
-Measured locally on two cores: about 220 MB for all six when idle. While two 48-megapixel photos and
-a 4K video rendered, the programs held 200 MB in `photos` and 470 MB in `videos`; the rest up to
-their limits is file cache, which the kernel takes back.
+Measured locally: about 220 MB for all six when idle. A 48-megapixel photo takes another 370 MB while
+it renders as HEIC and 100 MB as JPEG, a 4K video 400 MB. The rest up to the limits is file cache,
+which the kernel takes back.
 
 ## Required .env
 
@@ -69,7 +69,7 @@ MAIL_SUPPORT_ADDRESS=          # where couples' letters are announced, and the a
 
 - Never set `SESSION_DOMAIN`: one couple's cookies would go to every other couple's site.
 - Leave `REDIS_QUEUE_RETRY_AFTER` out. The app's own 3700 seconds outlasts its longest job; the 120
-  other apps use would start a video again while it is still being transcoded.
+  other apps use would start an archive or a slow video again while it is still being made.
 - `APP_NAME` prefixes the Redis keys, the cache and the session cookie, which keeps them apart from
   the other apps on the shared Redis.
 - `MEDIA_STORAGE_LIMIT_GB` (10 by default) is the space a site gets unless the studio gives it
@@ -124,9 +124,11 @@ After the first release:
    someone has used up the day's tries.
 2. Make a site for a test couple, add yourself as an editor and sign in with the code, which proves the
    mail too.
-3. Upload a photo from an iPhone (HEIC), one from Android and a ten-minute 4K video, and note how long
-   the video takes. One that needs more than 50 minutes fails. Locally, on a core and a half, a second
-   of 4K took about five; `videos` has about half of that on the VPS, so expect ten or more.
+3. Upload a photo from an iPhone (HEIC), one from Android and a ten-second 4K video, and note how long
+   the video takes. Locally, held to 0.8 of a core like `videos`, a second of 4K took about five at 30
+   frames a second and ten at 60, so expect one to two minutes, or more if the VPS's core is slower.
+   Light H.264, as chat apps send it, is copied instead of encoded. A video longer than 10 seconds is
+   refused before it is sent.
 4. Open the site on a phone with its password and seek in the video.
 5. Stop MySQL for a moment only when no other app minds, and see that `/up` fails.
 
@@ -137,8 +139,9 @@ disk space and at `docker compose exec app php artisan queue:failed`.
 
 A site takes up to its limit in originals, as much again in its trash, and about half of both in what
 is made from them: 30 GB at worst with the default limit, and an estimated 3 to 4 GB for an ordinary
-site of 500 photos and a few short videos. Keep 10 GB free beyond that, because a 2 GB video is on the
-disk three times while it is worked on.
+site of 500 photos and a few short videos. A site has at most 10 videos, each up to 10 seconds and
+500 MB (`config/media.php` in the app). Keep 10 GB free beyond that: a packed site is as large as its
+originals and stays for a week, and a video is on the disk three times while it is worked on.
 
 ## A couple's own domain
 
@@ -183,9 +186,10 @@ registration, preflight, the first uploaded set and a restore test are pending.
 
 - **The router comes last on purpose.** Its pattern matches `www.sajtzadvoje.rs` too, and Traefik
   tries longer rules first, so `priority=1` puts it behind every other router.
-- **The media workers take their time to stop.** They finish the job at hand, a video up to 50
-  minutes, so `docker compose down` can take that long. A release restarts them last, `photos` before
-  `videos`, while the sites already run the new version; its GitHub job waits.
+- **The media workers take their time to stop.** They finish the job at hand: a video in
+  minutes, a site's archive in up to an hour, so `docker compose down` can take that long. A release
+  restarts them last, `photos` before `videos`, while the sites already run the new version; its
+  GitHub job waits.
 - **A killed worker heals by itself.** Its job starts again after about an hour, which is why the
   kernel is told to pick the media workers first when memory runs out (`oom_score_adj`).
 - **Rendering gives way to pages.** The media workers have low `cpu_shares`, and `videos` at most
