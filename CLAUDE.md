@@ -28,9 +28,16 @@ MySQL and Redis.
 | `/opt/volumes/apps/<name>/logs` | Daily logs of the Node apps |
 | `/opt/backups/apps` | Local backup sets and restore safety archives |
 
-SSH is on port 41922, key only, and only `deploy` may log in. Provisioning a server and
-moving to a new one are covered in `README.md` (Critical Gotchas, VPS-to-VPS Migration).
+SSH is on port 41922, key only, and only `deploy` may log in. Provisioning a server, updating
+it and moving to a new one are covered in `README.md` (Critical Gotchas, Operations,
+VPS-to-VPS Migration).
 
+- **The server's own settings live in `host/`, never only on the server.** Change them there.
+  The user then pulls and runs `scripts/setup.sh`, which stops no container, and
+  `scripts/verify-setup.sh`, which lists every difference between the server and this repo.
+  A new package or setup step goes into `setup.sh`, with a check in `verify-setup.sh`.
+- **Only `scripts/update-host.sh` updates Docker.** Its packages are held back from `apt
+  upgrade`, because an update needs the slow workers stopped first and a reboot after.
 - **Volume ownership goes by number, per stack**: `82:82` for Laravel, `1000:1000` for Node.
   `deploy` is uid 1001, so it is the wrong owner for both. With the wrong uid the site still
   renders and the health check passes, while uploads and daily logs silently fail.

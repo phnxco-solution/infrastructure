@@ -44,11 +44,14 @@ infrastructure/
 │       └── tls.yml          # Origin Certificate reference
 ├── mysql/
 │   └── my.cnf              # Tuned for 4GB VPS
+├── host/                    # The server's own settings, each at the path it is installed to
+│   └── etc/                 # SSH, sudo, fail2ban, kernel, apt, Docker, cron, firewall unit
 ├── scripts/
-│   ├── setup.sh             # One-time VPS provisioning (hardened)
-│   ├── verify-setup.sh      # Verify OS-level hardening
+│   ├── setup.sh             # Provision a new VPS, or bring a running one in line with host/
+│   ├── verify-setup.sh      # Compare the server with this repo
+│   ├── update-host.sh       # Update the server's packages, Docker included, and reboot
+│   ├── common.sh            # Shared by these scripts: port, user, Cloudflare IPs
 │   ├── firewall-docker.sh   # Restrict Docker-published 80/443 to Cloudflare IPs (Docker bypasses UFW)
-│   ├── docker-cloudflare-firewall.service  # systemd unit — re-applies the above on every boot
 │   ├── migrate-pack.sh      # Pack data for VPS migration
 │   ├── migrate-unpack.sh    # Restore data on new VPS
 │   └── verify-migration.sh  # Verify migrated data and services
@@ -71,7 +74,7 @@ Hard-won notes from real provisioning + migration. Read these first — each one
 
 1. **Ubuntu 22.10+ uses SSH socket activation.** `ssh.socket` owns the listen port and *ignores* the `Port` directive in `sshd_config`. `setup.sh` disables `ssh.socket`, enables `ssh.service`, and `restart`s (not `reload`) so port **41922** actually binds. If you hand-edit SSH, remember this or sshd stays on 22.
 
-2. **Your SSH key must be in _root's_ `authorized_keys` before running `setup.sh`.** The script copies it from root to `deploy`, and `set -euo pipefail` makes it abort if root has no key. Most providers add it for you when you select an SSH key at VPS creation — verify with `cat /root/.ssh/authorized_keys`.
+2. **Your SSH key must be in _root's_ `authorized_keys` before running `setup.sh`.** The script adds root's keys to `deploy`'s and aborts if neither has one. Most providers add it for you when you select an SSH key at VPS creation — verify with `cat /root/.ssh/authorized_keys`.
 
 3. **Reboot after `setup.sh`.** It pulls a new kernel, and the old socket-activated `sshd` can linger on port 22 until reboot. **Before** rebooting or closing the root session, confirm `ssh -p 41922 deploy@<ip>` then `sudo whoami` works in a *second* terminal.
 
@@ -79,7 +82,7 @@ Hard-won notes from real provisioning + migration. Read these first — each one
 
 5. **Docker bypasses UFW.** Docker writes its own iptables rules, so UFW's "Cloudflare-only" rule does **not** protect container-published ports — without the fix, the origin answers anyone on 80/443. `firewall-docker.sh` (run by `docker-cloudflare-firewall.service` on boot) closes this via the `DOCKER-USER` chain + a Cloudflare ipset. Verify from off-Cloudflare: `curl -I http://<vps-ip>/` should **time out**.
 
-6. **Only `deploy` can SSH** (`AllowUsers deploy`) — other users are rejected even with a valid key. To allow another, edit `AllowUsers` in `setup.sh` (not just on the box, or a re-run overwrites it).
+6. **Only `deploy` can SSH** (`AllowUsers deploy`) — other users are rejected even with a valid key. To allow another, edit `AllowUsers` in `host/etc/ssh/sshd_config.d/00-hardening.conf` (not on the box, or a re-run of `setup.sh` overwrites it).
 
 7. **Own the repo as `deploy`; never the volumes.** If you clone/pull/edit `/opt/infrastructure` as root, fix it: `sudo chown -R deploy:deploy /opt/infrastructure`. **Never** `chown -R /opt/volumes` — MySQL/Redis data is owned by container UIDs (`999`) and they refuse data dirs they don't own.
 
@@ -122,8 +125,10 @@ bash /opt/infrastructure/scripts/setup.sh
 ```
 
 This script:
-- Installs Docker, htop, ufw, fail2ban, unattended-upgrades, ipset
-- Creates `deploy` user with SSH key + sudo with password
+- Installs every file under `host/` at its path on the server
+- Installs Docker, htop, ufw, fail2ban, unattended-upgrades, ipset, and the backup tools `age` and `rclone`
+- Lets containers keep running while Docker restarts (`live-restore`) and holds Docker's packages back from `apt upgrade`, so only `update-host.sh` updates them
+- Creates `deploy` user with root's SSH keys (keys `deploy` already has stay) + sudo with password
 - Disables `ssh.socket` activation (Ubuntu 22.10+) and moves SSH to port **41922**, key-only auth, AllowUsers deploy
 - Configures UFW: SSH on 41922, HTTP/HTTPS restricted to Cloudflare IPs only
 - Restricts Docker-published 80/443 to Cloudflare IPs (`DOCKER-USER` chain) — Docker bypasses UFW — and installs a systemd unit to persist it across reboots
@@ -136,6 +141,8 @@ This script:
 - Disables snapd, restricts cron access (`cron.allow` 644), secures shared memory
 - Configures cron for Docker cleanup and log maintenance
 
+It is safe to run again on a live server: see [Change a server setting](#change-a-server-setting).
+
 Configure daily app backups separately using [backups/README.md](backups/README.md).
 
 **After it finishes — confirm access, then reboot:**
@@ -145,8 +152,8 @@ Configure daily app backups separately using [backups/README.md](backups/README.
 ssh -p 41922 deploy@your-vps-ip
 sudo whoami        # prompts for the deploy password → prints "root"
 
-# Verify hardening
-bash /opt/infrastructure/scripts/verify-setup.sh
+# Compare the server with this repo
+sudo bash /opt/infrastructure/scripts/verify-setup.sh
 
 # If you ran any setup steps as root (git clone/pull, editing files), give the
 # repo back to deploy — but NEVER chown /opt/volumes (see Gotcha #7):
@@ -156,7 +163,7 @@ sudo chown -R deploy:deploy /opt/infrastructure
 sudo reboot
 ```
 
-After it comes back, re-run `verify-setup.sh`. Backup timer checks pass after completing
+After it comes back, re-run `verify-setup.sh`. The app backup checks pass after completing
 [backup setup](backups/README.md); finish that setup before going live.
 
 > **Warning:** SSH moves to port 41922 and root login is disabled. **Confirm the
@@ -351,7 +358,8 @@ Migrate all data, secrets, and volumes from one VPS to another. The new VPS must
 ### What gets migrated
 
 - `.env` files (infrastructure + all apps)
-- TLS certificates (Cloudflare Origin Certificate)
+- TLS certificates (every zone's Cloudflare Origin Certificate)
+- App backup settings (`/etc/infrastructure-backup`: app list, Google Drive login, alert webhook)
 - MySQL databases (per-database dumps)
 - Redis data (AOF + RDB)
 - Uptime Kuma data (monitors, alerts, history)
@@ -411,8 +419,8 @@ This restores all data, starts infrastructure and apps, and creates MySQL users.
 ### Step 5: Verify
 
 ```bash
-# OS-level hardening checks
-bash /opt/infrastructure/scripts/verify-setup.sh
+# The server against this repo (the backup units and timers fail until the cut over)
+sudo bash /opt/infrastructure/scripts/verify-setup.sh
 
 # Data and service checks
 bash /opt/infrastructure/scripts/verify-migration.sh
@@ -428,12 +436,53 @@ bash /opt/infrastructure/scripts/verify-migration.sh
    - `VPS_PORT` → `41922`
    - `VPS_SSH_KEY` → new deploy user's key
    - `VPS_KNOWN_HOSTS` → the new VPS's host keys (`ssh-keyscan -p 41922 <new IP>`)
-3. Delete the tarball from both VPS instances (contains secrets)
-4. Monitor logs for 24 hours before decommissioning the old VPS
+3. Move the app backups. Both servers write to the same Drive folder, so turn the old one's off first:
+   ```bash
+   # Old VPS
+   sudo systemctl disable --now infrastructure-app-backup.timer infrastructure-app-backup-upload.timer infrastructure-app-backup-health.timer
+
+   # New VPS: make one set, then turn the timers on
+   cd /opt/infrastructure && sudo ./backups/backup.sh run && sudo ./backups/install.sh --restore-tested
+   ```
+4. Delete the tarball from both VPS instances (contains secrets)
+5. Monitor logs for 24 hours before decommissioning the old VPS
 
 ---
 
 ## Operations
+
+### Change a server setting
+
+The files under `host/` are the source of truth. Change them here, never on the server, then:
+
+```bash
+cd /opt/infrastructure && git pull
+sudo bash scripts/setup.sh          # reloads only what changed; no container stops
+sudo bash scripts/verify-setup.sh   # lists every difference between the server and this repo
+```
+
+### Update the server
+
+Ubuntu's security patches install themselves. Everything else, Docker included, waits for this, and
+so does a new kernel. Pick a quiet hour, away from the backup at 03:00, and don't deploy meanwhile:
+
+```bash
+sudo /opt/infrastructure/backups/backup.sh run
+
+tmux                                # keeps it going if the connection drops
+sudo bash /opt/infrastructure/scripts/update-host.sh
+```
+
+It first stops the workers that need more than a minute to finish a job. That can take up to an
+hour, and the sites stay up. Then it updates the packages and reboots, and the sites are down only
+for the reboot. Once the server is back:
+
+```bash
+sudo bash /opt/infrastructure/scripts/update-host.sh --after-reboot   # starts the workers, then verifies
+```
+
+Don't update Docker's packages any other way: Traefik would keep Docker's old socket and miss every
+new deploy until it is restarted.
 
 ### View logs
 

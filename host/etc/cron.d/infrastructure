@@ -1,0 +1,11 @@
+# Installed by scripts/setup.sh. These run as root: deploy can write neither to /var/log nor to the
+# apps' log folders.
+
+# Weekly Docker cleanup on Sunday at 5 AM
+0 5 * * 0 root docker image prune -af --filter "until=168h" >> /var/log/docker-prune.log 2>&1
+
+# Weekly MySQL slow log truncation on Sunday at 2:30 AM
+30 2 * * 0 root docker exec mysql sh -c 'cat /dev/null > /var/lib/mysql/slow.log' 2>/dev/null
+
+# Daily cleanup of the Node apps' logs (14-day retention)
+0 2 * * * root find /opt/volumes/apps/*/logs -name "app-*.log" -mtime +14 -delete 2>/dev/null
