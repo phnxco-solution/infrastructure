@@ -198,6 +198,7 @@ if $VERIFY_ONLY; then
     [ -f "$f" ] && success "App $(basename "$f" .env) .env"
   done
   [ -f "$STAGING_DIR/migration/certs/origin.pem" ] && success "TLS certificates" || warn "No TLS certificates"
+  [ "$(ls -A "$STAGING_DIR/migration/backup-config" 2>/dev/null)" ] && success "App backup settings" || warn "No app backup settings"
   [ -d "$STAGING_DIR/migration/redis" ] && success "Redis data" || warn "No Redis data"
   [ -d "$STAGING_DIR/migration/uptime-kuma" ] && success "Uptime Kuma data" || warn "No Uptime Kuma data"
   for d in "$STAGING_DIR/migration/apps"/*/; do
@@ -297,10 +298,22 @@ done
 
 echo "=== Restore TLS certificates ==="
 mkdir -p "$INFRA_ROOT/traefik/certs"
-cp "$STAGING_DIR/migration/certs/origin.pem" "$INFRA_ROOT/traefik/certs/origin.pem"
-cp "$STAGING_DIR/migration/certs/origin-key.pem" "$INFRA_ROOT/traefik/certs/origin-key.pem"
-chmod 600 "$INFRA_ROOT/traefik/certs/origin-key.pem"
+cp "$STAGING_DIR/migration/certs/"*.pem "$INFRA_ROOT/traefik/certs/"
+chmod 600 "$INFRA_ROOT/traefik/certs/"*-key.pem
 success "TLS certificates restored"
+
+# =============================================================================
+# 10b. Restore the app backup settings
+# =============================================================================
+
+echo "=== Restore app backup settings ==="
+if [ "$(ls -A "$STAGING_DIR/migration/backup-config" 2>/dev/null)" ]; then
+  sudo install -d -m 755 /etc/infrastructure-backup
+  sudo install -m 600 "$STAGING_DIR/migration/backup-config/"* /etc/infrastructure-backup/
+  success "/etc/infrastructure-backup (the timers stay off until backups/install.sh)"
+else
+  warn "No app backup settings in tarball"
+fi
 
 # =============================================================================
 # 11. Wipe MySQL data dir (clean init with restored .env password)
@@ -541,7 +554,7 @@ echo "  Migration unpack complete"
 echo "==========================================="
 echo ""
 echo "  Run full verification:"
-echo "    bash /opt/infrastructure/scripts/verify-setup.sh"
+echo "    sudo bash /opt/infrastructure/scripts/verify-setup.sh"
 echo "    bash /opt/infrastructure/scripts/verify-migration.sh"
 echo ""
 echo "  Remaining steps:"
@@ -552,5 +565,6 @@ echo "       - VPS_HOST → new IP"
 echo "       - VPS_PORT → 41922"
 echo "       - VPS_SSH_KEY → new deploy key"
 echo "       - GHCR_PAT → (if changed)"
-echo "    4. Monitor logs for 24 hours"
+echo "    4. Turn the app backups off on the old VPS and on here (README.md, Cut over)"
+echo "    5. Monitor logs for 24 hours"
 echo ""

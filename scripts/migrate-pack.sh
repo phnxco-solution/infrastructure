@@ -168,7 +168,7 @@ fi
 
 echo "=== Create staging directory ==="
 rm -rf "$STAGING_DIR"
-mkdir -p "$STAGING_DIR/migration"/{env/apps,app-configs,certs,mysql,redis,uptime-kuma,apps}
+mkdir -p "$STAGING_DIR/migration"/{env/apps,app-configs,certs,backup-config,mysql,redis,uptime-kuma,apps}
 success "Staging at $STAGING_DIR"
 
 # =============================================================================
@@ -229,9 +229,21 @@ done
 # =============================================================================
 
 echo "=== Pack TLS certificates ==="
-cp "$INFRA_ROOT/traefik/certs/origin.pem" "$STAGING_DIR/migration/certs/origin.pem"
-cp "$INFRA_ROOT/traefik/certs/origin-key.pem" "$STAGING_DIR/migration/certs/origin-key.pem"
-success "Origin certificate and key"
+cp "$INFRA_ROOT/traefik/certs/"*.pem "$STAGING_DIR/migration/certs/"
+success "Certificates and keys of every zone"
+
+# =============================================================================
+# 9b. Pack the app backup settings (app list, Google Drive login, alert webhook)
+# =============================================================================
+
+echo "=== Pack app backup settings ==="
+if sudo test -d /etc/infrastructure-backup; then
+  sudo cp -r /etc/infrastructure-backup/. "$STAGING_DIR/migration/backup-config/"
+  sudo chown -R "$(id -u):$(id -g)" "$STAGING_DIR/migration/backup-config"
+  success "/etc/infrastructure-backup"
+else
+  warn "No /etc/infrastructure-backup on this VPS (skipping)"
+fi
 
 # =============================================================================
 # 10. Pack MySQL databases
