@@ -42,36 +42,40 @@ fi
 # 2. User provisioning
 # =============================================================================
 
-echo "=== Setup $DEPLOY_USER user ==="
-if ! id "$DEPLOY_USER" &>/dev/null; then
-  adduser --disabled-password --gecos "" "$DEPLOY_USER"
-  echo "Created $DEPLOY_USER user"
-fi
+echo "=== Users ==="
+# In this order, a new server gives them the uids the docs rely on: 1000 and 1001
+for user in "$ADMIN_USER" "$DEPLOY_USER"; do
+  if ! id "$user" &>/dev/null; then
+    adduser --disabled-password --gecos "" "$user"
+    echo "Created user $user"
+  fi
 
-# Adds root's keys and never removes one: this file also holds keys that were added later, such as
-# the one GitHub deploys with
-KEYS="/home/$DEPLOY_USER/.ssh/authorized_keys"
-install -d -o "$DEPLOY_USER" -g "$DEPLOY_USER" -m 700 "/home/$DEPLOY_USER/.ssh"
-MERGED=$(cat "$KEYS" /root/.ssh/authorized_keys 2>/dev/null | awk 'NF && !seen[$0]++' || true)
-if [ -z "$MERGED" ]; then
-  echo "FATAL: no SSH key for $DEPLOY_USER. Put yours in /root/.ssh/authorized_keys first." >&2
-  exit 1
-fi
-install -o "$DEPLOY_USER" -g "$DEPLOY_USER" -m 600 /dev/stdin "$KEYS" <<<"$MERGED"
-echo "SSH keys: $(grep -c . "$KEYS")"
+  # Adds root's keys and never removes one: these files also hold keys that were added later, such
+  # as the one GitHub deploys with
+  KEYS="/home/$user/.ssh/authorized_keys"
+  install -d -o "$user" -g "$user" -m 700 "/home/$user/.ssh"
+  MERGED=$(cat "$KEYS" /root/.ssh/authorized_keys 2>/dev/null | awk 'NF && !seen[$0]++' || true)
+  if [ -z "$MERGED" ]; then
+    echo "FATAL: no SSH key for $user. Put yours in /root/.ssh/authorized_keys first." >&2
+    exit 1
+  fi
+  install -o "$user" -g "$user" -m 600 /dev/stdin "$KEYS" <<<"$MERGED"
+  echo "SSH keys of $user: $(grep -c . "$KEYS")"
 
-# Set sudo password (skip if already set)
-if [[ $(passwd -S "$DEPLOY_USER") == *" P "* ]]; then
-  echo "Password already set for $DEPLOY_USER, skipping"
-elif [ -t 0 ]; then
-  echo ""
-  echo "Set a password for $DEPLOY_USER (used for sudo, not SSH):"
-  passwd "$DEPLOY_USER"
-else
-  echo "WARNING: stdin is not a TTY, skipping password prompt"
-  echo "Set password manually after setup: passwd $DEPLOY_USER"
-fi
+  # Set sudo password (skip if already set)
+  if [[ $(passwd -S "$user") == *" P "* ]]; then
+    echo "Password already set for $user, skipping"
+  elif [ -t 0 ]; then
+    echo ""
+    echo "Set a password for $user (used for sudo, not SSH):"
+    passwd "$user"
+  else
+    echo "WARNING: stdin is not a TTY, skipping password prompt"
+    echo "Set password manually after setup: passwd $user"
+  fi
+done
 
+usermod -aG sudo "$ADMIN_USER"
 visudo -cqf "$HOST_DIR/etc/sudoers.d/$DEPLOY_USER"
 put "etc/sudoers.d/$DEPLOY_USER" 440 || true
 
@@ -284,7 +288,7 @@ echo ""
 echo "  Check it: sudo bash $INFRA_ROOT/scripts/verify-setup.sh"
 echo ""
 echo "  On a new server:"
-echo "    1. Test SSH:  ssh -p $SSH_PORT $DEPLOY_USER@<server-ip>"
+echo "    1. Test SSH:  ssh -p $SSH_PORT $ADMIN_USER@<server-ip>, and the same as $DEPLOY_USER"
 echo "    2. Update GitHub Actions VPS_PORT secret to $SSH_PORT"
 echo "    3. Create .env from .env.example and fill in secrets"
 echo "    4. Add Cloudflare Origin Certificate to traefik/certs/"

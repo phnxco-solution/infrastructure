@@ -50,16 +50,20 @@ echo ""
 echo "=== User & Sudo ==="
 # =============================================================================
 
-check "id $DEPLOY_USER" "$DEPLOY_USER user exists"
-check "id -nG $DEPLOY_USER | grep -qw docker" "$DEPLOY_USER is in docker group"
-check "test -s /home/$DEPLOY_USER/.ssh/authorized_keys" "SSH authorized_keys exists and is non-empty"
-check "[ \$(stat -c %a /home/$DEPLOY_USER/.ssh) = 700 ]" ".ssh directory is 700"
-check "[ \$(stat -c %a /home/$DEPLOY_USER/.ssh/authorized_keys) = 600 ]" "authorized_keys is 600"
-check "passwd -S $DEPLOY_USER | grep -q ' P '" "$DEPLOY_USER has a password set (for sudo)"
+for user in "$ADMIN_USER" "$DEPLOY_USER"; do
+  check "id $user" "$user exists"
+  check "test -s /home/$user/.ssh/authorized_keys" "$user has an SSH key"
+  check "[ \$(stat -c %a /home/$user/.ssh) = 700 ]" "$user: .ssh directory is 700"
+  check "[ \$(stat -c %a /home/$user/.ssh/authorized_keys) = 600 ]" "$user: authorized_keys is 600"
+  check "passwd -S $user | grep -q ' P '" "$user has a password set (for sudo)"
+done
+check "id -nG $ADMIN_USER | grep -qw sudo" "$ADMIN_USER is in the sudo group"
+check "id -nG $DEPLOY_USER | grep -qw docker" "$DEPLOY_USER is in the docker group"
 
-NOPASSWD=$(grep -rls NOPASSWD /etc/sudoers /etc/sudoers.d | xargs)
+# Root needs no password anyway, and cloud images say so in a file of their own
+NOPASSWD=$(grep -rsE '^[^#]*NOPASSWD' /etc/sudoers /etc/sudoers.d | grep -v ':root[[:space:]]')
 if [ -n "$NOPASSWD" ]; then
-  fail "sudo without a password is allowed in: $NOPASSWD"
+  fail "sudo without a password is allowed: $NOPASSWD"
 else
   pass "Sudo requires a password"
 fi
@@ -78,7 +82,8 @@ SSHD=$(sshd -T 2>/dev/null)
 check "grep -qx 'permitrootlogin no' <<<\"\$SSHD\"" "Root login disabled"
 check "grep -qx 'passwordauthentication no' <<<\"\$SSHD\"" "Password authentication disabled"
 # One line per allowed user
-check "[ \"\$(grep '^allowusers ' <<<\"\$SSHD\")\" = 'allowusers $DEPLOY_USER' ]" "Only $DEPLOY_USER may log in"
+LOGINS=$(awk '$1 == "allowusers" { print $2 }' <<<"$SSHD" | sort | xargs)
+check "[ '$LOGINS' = '$DEPLOY_USER $ADMIN_USER' ]" "Only $DEPLOY_USER and $ADMIN_USER may log in"
 
 # =============================================================================
 echo ""

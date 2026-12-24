@@ -141,7 +141,7 @@ in a throwaway Docker config.
 **Never ask for a PAT or a private key in chat.** It stays in the transcript. Same reason
 not to `cat`, `echo` or hexdump a key "to check it".
 
-`VPS_USER` must be `deploy` (sshd has `AllowUsers deploy`). The key's public half must be
+`VPS_USER` must be `deploy` (it owns the repo and may use Docker). The key's public half must be
 in `/home/deploy/.ssh/authorized_keys`. A passphrase-protected key can't work: the deploy runs
 `ssh` with `BatchMode`.
 

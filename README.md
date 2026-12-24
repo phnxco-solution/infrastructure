@@ -74,7 +74,7 @@ Hard-won notes from real provisioning + migration. Read these first — each one
 
 1. **Ubuntu 22.10+ uses SSH socket activation.** `ssh.socket` owns the listen port and *ignores* the `Port` directive in `sshd_config`. `setup.sh` disables `ssh.socket`, enables `ssh.service`, and `restart`s (not `reload`) so port **41922** actually binds. If you hand-edit SSH, remember this or sshd stays on 22.
 
-2. **Your SSH key must be in _root's_ `authorized_keys` before running `setup.sh`.** The script adds root's keys to `deploy`'s and aborts if neither has one. Most providers add it for you when you select an SSH key at VPS creation — verify with `cat /root/.ssh/authorized_keys`.
+2. **Your SSH key must be in _root's_ `authorized_keys` before running `setup.sh`.** The script adds root's keys to those of `usanzadunje` and `deploy`, and aborts if a user would end up with none. Most providers add it for you when you select an SSH key at VPS creation — verify with `cat /root/.ssh/authorized_keys`.
 
 3. **Reboot after `setup.sh`.** It pulls a new kernel, and the old socket-activated `sshd` can linger on port 22 until reboot. **Before** rebooting or closing the root session, confirm `ssh -p 41922 deploy@<ip>` then `sudo whoami` works in a *second* terminal.
 
@@ -82,7 +82,7 @@ Hard-won notes from real provisioning + migration. Read these first — each one
 
 5. **Docker bypasses UFW.** Docker writes its own iptables rules, so UFW's "Cloudflare-only" rule does **not** protect container-published ports — without the fix, the origin answers anyone on 80/443. `firewall-docker.sh` (run by `docker-cloudflare-firewall.service` on boot) closes this via the `DOCKER-USER` chain + a Cloudflare ipset. Verify from off-Cloudflare: `curl -I http://<vps-ip>/` should **time out**.
 
-6. **Only `deploy` can SSH** (`AllowUsers deploy`) — other users are rejected even with a valid key. To allow another, edit `AllowUsers` in `host/etc/ssh/sshd_config.d/00-hardening.conf` (not on the box, or a re-run of `setup.sh` overwrites it).
+6. **Only `deploy` and `usanzadunje` can SSH** (`AllowUsers`): other users are rejected even with a valid key. To allow another, edit `AllowUsers` in `host/etc/ssh/sshd_config.d/00-hardening.conf` (not on the box, or a re-run of `setup.sh` overwrites it).
 
 7. **Own the repo as `deploy`; never the volumes.** If you clone/pull/edit `/opt/infrastructure` as root, fix it: `sudo chown -R deploy:deploy /opt/infrastructure`. **Never** `chown -R /opt/volumes` — MySQL/Redis data is owned by container UIDs (`999`) and they refuse data dirs they don't own.
 
@@ -128,8 +128,8 @@ This script:
 - Installs every file under `host/` at its path on the server
 - Installs Docker, htop, ufw, fail2ban, unattended-upgrades, ipset, and the backup tools `age` and `rclone`
 - Lets containers keep running while Docker restarts (`live-restore`) and holds Docker's packages back from `apt upgrade`, so only `update-host.sh` updates them
-- Creates `deploy` user with root's SSH keys (keys `deploy` already has stay) + sudo with password
-- Disables `ssh.socket` activation (Ubuntu 22.10+) and moves SSH to port **41922**, key-only auth, AllowUsers deploy
+- Creates `usanzadunje` (your own login) and `deploy` (runs the apps) with root's SSH keys, keeping keys they already have, + sudo with password
+- Disables `ssh.socket` activation (Ubuntu 22.10+) and moves SSH to port **41922**, key-only auth, for `deploy` and `usanzadunje` only
 - Configures UFW: SSH on 41922, HTTP/HTTPS restricted to Cloudflare IPs only
 - Restricts Docker-published 80/443 to Cloudflare IPs (`DOCKER-USER` chain) — Docker bypasses UFW — and installs a systemd unit to persist it across reboots
 - Configures fail2ban: SSH jail + recidive jail for repeat offenders
@@ -149,8 +149,8 @@ Configure daily app backups separately using [backups/README.md](backups/README.
 
 ```bash
 # In a SECOND terminal (keep the root session open), confirm the new path works:
-ssh -p 41922 deploy@your-vps-ip
-sudo whoami        # prompts for the deploy password → prints "root"
+ssh -p 41922 usanzadunje@your-vps-ip     # then the same as deploy
+sudo whoami        # prompts for that user's password → prints "root"
 
 # Compare the server with this repo
 sudo bash /opt/infrastructure/scripts/verify-setup.sh

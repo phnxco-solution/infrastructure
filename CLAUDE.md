@@ -28,9 +28,9 @@ MySQL and Redis.
 | `/opt/volumes/apps/<name>/logs` | Daily logs of the Node apps |
 | `/opt/backups/apps` | Local backup sets and restore safety archives |
 
-SSH is on port 41922, key only, and only `deploy` may log in. Provisioning a server, updating
-it and moving to a new one are covered in `README.md` (Critical Gotchas, Operations,
-VPS-to-VPS Migration).
+SSH is on port 41922, key only. The user logs in as `usanzadunje`, GitHub as `deploy`, and
+nobody else may. Provisioning a server, updating it and moving to a new one are covered in
+`README.md` (Critical Gotchas, Operations, VPS-to-VPS Migration).
 
 - **The server's own settings live in `host/`, never only on the server.** Change them there.
   The user then pulls and runs `scripts/setup.sh`, which stops no container, and

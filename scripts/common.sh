@@ -2,7 +2,8 @@
 
 INFRA_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 HOST_DIR="$INFRA_ROOT/host"
-DEPLOY_USER=deploy
+ADMIN_USER=usanzadunje   # the owner's own login, with sudo
+DEPLOY_USER=deploy       # owns this repo and runs the apps; GitHub deploys as this user
 SSH_PORT=$(awk '$1 == "Port" { print $2 }' "$HOST_DIR/etc/ssh/sshd_config.d/00-hardening.conf")
 
 # Held back from apt upgrades, because updating them restarts Docker. update-host.sh updates them.
