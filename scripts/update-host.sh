@@ -41,8 +41,7 @@ if [ "${1:-}" = --run ]; then
   echo "=== Stop the slow workers (the sites stay up) ==="
   mkdir -p "$(dirname "$STOPPED")"
   trap undo EXIT
-  docker ps -q | xargs -r docker inspect -f '{{.Name}} {{.Config.StopTimeout}}' \
-    | awk '$2 + 0 > 60 { print substr($1, 2) }' >"$STOPPED"
+  slow_workers >"$STOPPED"
   cat "$STOPPED"
   xargs -r docker stop <"$STOPPED" >/dev/null
 
@@ -68,11 +67,7 @@ fi
 if [ "${1:-}" = --after-reboot ]; then
   echo "=== After the reboot ==="
   xargs -r docker start <"$STOPPED" || true   # one that is missing shows up in the check
-  # Up to 5 minutes for the health checks
-  for _ in {1..60}; do
-    [ -n "$(docker ps -q --filter health=starting)" ] || break
-    sleep 5
-  done
+  wait_for_health
   RESULT=0
   bash "$INFRA_ROOT/scripts/verify-setup.sh" || RESULT=$?
   rm -f "$STOPPED"   # only now, because whoever looks earlier waits for this to finish

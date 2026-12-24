@@ -52,9 +52,9 @@ infrastructure/
 │   ├── update-host.sh       # Update the server's packages, Docker included, and reboot
 │   ├── common.sh            # Shared by these scripts: port, user, Cloudflare IPs
 │   ├── firewall-docker.sh   # Restrict Docker-published 80/443 to Cloudflare IPs (Docker bypasses UFW)
-│   ├── migrate-pack.sh      # Pack data for VPS migration
-│   ├── migrate-unpack.sh    # Restore data on new VPS
-│   └── verify-migration.sh  # Verify migrated data and services
+│   ├── migrate-pack.sh      # Old VPS: stop everything and pack it into one archive
+│   ├── migrate-unpack.sh    # New VPS: restore the archive, start everything and check it
+│   └── verify-migration.sh  # The check that migrate-unpack.sh ends with
 ├── backups/
 │   ├── backup.sh            # App backup/download/unpack/restore CLI
 │   ├── manager.py           # Encrypted per-app archives + Google Drive uploads
@@ -309,8 +309,8 @@ By hand, follow the same files in order:
 ### Log into GHCR on the VPS
 
 App images are private (`ghcr.io/phnxco-solution/*`). Deploys pull them with their
-workflow's own token, but pulling by hand and `migrate-unpack.sh` need a login. Do it once
-per VPS, **as `deploy`**, the user that runs `docker compose`:
+workflow's own token, but pulling by hand and `migrate-unpack.sh` need a login. Do it once,
+**as `deploy`**, the user that runs `docker compose`. A move to a new VPS brings it along.
 
 ```bash
 # Create a classic PAT with read:packages scope (authorize SSO for the org if enabled), then:
@@ -353,90 +353,70 @@ If you're moving an app from bare-metal to Docker on the same VPS:
 
 ## VPS-to-VPS Migration
 
-Migrate all data, secrets, and volumes from one VPS to another. The new VPS must have `setup.sh` already run and this repo cloned.
+One command packs the old VPS, one restores the new one. The sites are down from the pack until DNS
+points to the new VPS, so do a practice move first: it shows how long yours takes, and it doesn't touch
+the live sites.
 
-### What gets migrated
+The archive holds everything that git doesn't: every `.env`, the certificates, the databases, Redis,
+the uploads and logs, Uptime Kuma, the backup settings, the SSH keys of `usanzadunje` and `deploy`, and
+the GHCR login. That makes it a file with every password in it.
 
-- `.env` files (infrastructure + all apps)
-- TLS certificates (every zone's Cloudflare Origin Certificate)
-- App backup settings (`/etc/infrastructure-backup`: app list, Google Drive login, alert webhook)
-- MySQL databases (per-database dumps)
-- Redis data (AOF + RDB)
-- Uptime Kuma data (monitors, alerts, history)
-- App volumes (uploads, storage, logs)
-- App config files (nginx.conf, etc.)
+### Step 1: Prepare the new VPS
 
-### Step 1: Pack on the old VPS
+Follow [Step 1 of Deploy to VPS](#step-1-clone-the-repo-and-provision-the-vps), with the same commit of
+this repo as on the old VPS. Check that you can log in as `usanzadunje` on port 41922, then restart it.
+Leave out the later steps: the archive brings the `.env` files and the certificates.
 
-```bash
-# Preview what will be packed
-bash /opt/infrastructure/scripts/migrate-pack.sh --dry-run
-
-# Create the migration tarball (apps stop briefly for consistent snapshot)
-bash /opt/infrastructure/scripts/migrate-pack.sh
-```
-
-Output: `/opt/migration-pack-YYYY-MM-DD.tar.gz`
-
-### Step 2: Transfer to the new VPS
+### Step 2: Practice
 
 ```bash
-scp -P 41922 /opt/migration-pack-*.tar.gz deploy@new-vps-ip:/opt/
+# Old VPS: everything stays online
+sudo bash /opt/infrastructure/scripts/migrate-pack.sh --practice
+
+# Your Mac
+scp -3 -P 41922 usanzadunje@OLD_IP:migration-practice.tar.gz usanzadunje@NEW_IP:
+
+# New VPS
+sudo bash /opt/infrastructure/scripts/migrate-unpack.sh /home/usanzadunje/migration-practice.tar.gz
 ```
 
-### Step 3: Provision the new VPS
+The last one ends with a check of the databases, the files and every site. The workers, the schedulers
+and Uptime Kuma stay off on the new VPS, or customers would get every email twice.
+
+### Step 3: The real move
+
+Don't deploy any app from here until Step 4 is done: a deploy would start it on the old VPS again.
+
+The same three commands, without `--practice`:
 
 ```bash
-# On the new VPS as root (your key must already be in /root/.ssh/authorized_keys):
-git clone git@github.com:phnxco-solution/infrastructure.git /opt/infrastructure
-bash /opt/infrastructure/scripts/setup.sh
+# Old VPS: the slow workers finish their jobs first, for up to an hour, while the sites stay up.
+# Then everything goes down and stays down.
+sudo bash /opt/infrastructure/scripts/migrate-pack.sh
 
-# Confirm 41922 login in a second terminal (see Gotcha #2/#3), then:
-sudo chown -R deploy:deploy /opt/infrastructure   # repo was cloned as root
-sudo reboot                                        # load kernel, clear stale sshd on 22
+# Your Mac
+scp -3 -P 41922 usanzadunje@OLD_IP:migration-final.tar.gz usanzadunje@NEW_IP:
+
+# New VPS: replaces what the practice run left there
+sudo bash /opt/infrastructure/scripts/migrate-unpack.sh /home/usanzadunje/migration-final.tar.gz
 ```
 
-Then **as `deploy`**, log into GHCR so the apps can pull their images during unpack (see [GHCR login](#log-into-ghcr-on-the-vps)):
+To call it off at any point before DNS is switched, start the old VPS again:
 
 ```bash
-echo 'ghp_yourtoken' | docker login ghcr.io -u YOUR_GITHUB_USERNAME --password-stdin
+sudo bash /opt/infrastructure/scripts/migrate-pack.sh --undo
 ```
 
-> The new VPS also needs the infrastructure `.env`, the TLS cert, and `docker compose up -d` for the base stack **only if** you're not relying on the tarball to provide them — `migrate-unpack.sh` restores the infra `.env`, certs, and starts everything, so on a clean migration you can go straight to unpack after the GHCR login.
+Stop the new one then (`sudo docker ps -q | xargs sudo docker stop`), so that only one server sends emails.
 
-### Step 4: Unpack on the new VPS
+### Step 4: Switch over
 
-```bash
-# Preview and validate the tarball
-bash /opt/infrastructure/scripts/migrate-unpack.sh /opt/migration-pack-*.tar.gz --verify-only
+Only once the check at the end of Step 3 has no failures:
 
-# Restore everything
-bash /opt/infrastructure/scripts/migrate-unpack.sh /opt/migration-pack-*.tar.gz
-```
-
-This restores all data, starts infrastructure and apps, and creates MySQL users.
-
-### Step 5: Verify
-
-```bash
-# The server against this repo (the backup units and timers fail until the cut over)
-sudo bash /opt/infrastructure/scripts/verify-setup.sh
-
-# Data and service checks
-bash /opt/infrastructure/scripts/verify-migration.sh
-```
-
-### Step 6: Cut over
-
-> **Only cut over once Step 5 confirms the apps are up and healthy on the new VPS.** Until DNS points at the new box, the apps there are unreachable from the internet (Cloudflare-only firewall), so verify locally first — e.g. `curl -H 'Host: app.megacatering.rs' -k https://127.0.0.1/health` on the new VPS. If you repoint DNS while an app container is down, that site returns 404 (see [Gotcha #9](#critical-gotchas)).
-
-1. Update **Cloudflare DNS** A records to the new VPS IP
-2. Update **GitHub Actions secrets** in each app repo:
-   - `VPS_HOST` → new IP
-   - `VPS_PORT` → `41922`
-   - `VPS_SSH_KEY` → new deploy user's key
-   - `VPS_KNOWN_HOSTS` → the new VPS's host keys (`ssh-keyscan -p 41922 <new IP>`)
-3. Move the app backups. Both servers write to the same Drive folder, so turn the old one's off first:
+1. In Cloudflare, change the A records of every zone to the new IP. The sites are back.
+2. In the GitHub repo of every app, change two secrets: `VPS_HOST` to the new IP, and `VPS_KNOWN_HOSTS`
+   to the output of `ssh-keyscan -p 41922 NEW_IP`. The user, the port and the key stay the same.
+3. Move the app backups. Both servers write to the same Drive folder, so turn the old one off first:
    ```bash
    # Old VPS
    sudo systemctl disable --now infrastructure-app-backup.timer infrastructure-app-backup-upload.timer infrastructure-app-backup-health.timer
@@ -444,8 +424,9 @@ bash /opt/infrastructure/scripts/verify-migration.sh
    # New VPS: make one set, then turn the timers on
    cd /opt/infrastructure && sudo ./backups/backup.sh run && sudo ./backups/install.sh --restore-tested
    ```
-4. Delete the tarball from both VPS instances (contains secrets)
-5. Monitor logs for 24 hours before decommissioning the old VPS
+4. On the new VPS, `sudo bash /opt/infrastructure/scripts/verify-setup.sh` has to pass completely.
+5. Delete the archives on both servers: `rm /home/usanzadunje/migration-*.tar.gz`
+6. Keep the old VPS for a few days before you cancel it, and don't start its apps.
 
 ---
 

@@ -1,4 +1,4 @@
-# Shared by the scripts that set up, check, update and firewall the server.
+# Shared by the scripts that set up, check, update, firewall and move the server.
 
 INFRA_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 HOST_DIR="$INFRA_ROOT/host"
@@ -46,4 +46,51 @@ require_root() {
 
 listening() {
   [ -n "$(ss -tlnH "sport = :$1")" ]
+}
+
+# The running containers that may need more than a minute to stop: they finish their job first
+slow_workers() {
+  docker ps -q | xargs -r docker inspect -f '{{.Name}} {{.Config.StopTimeout}}' \
+    | awk '$2 + 0 > 60 { print substr($1, 2) }'
+}
+
+# Waits until every health check has given its first answer, for 5 minutes at most
+wait_for_health() {
+  for _ in {1..60}; do
+    [ -n "$(docker ps -q --filter health=starting)" ] || return 0
+    sleep 5
+  done
+}
+
+# Runs a MySQL program in the container as root: mysql_root mysqldump --databases shop
+mysql_root() {
+  docker exec -i mysql sh -c 'program=$1; shift; MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec "$program" -uroot "$@"' sh "$@"
+}
+
+# Without input of its own, or it would take the answer meant for the script's next question
+databases() {
+  mysql_root mysql -N -e "SELECT schema_name FROM information_schema.schemata
+    WHERE schema_name NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys')" </dev/null
+}
+
+env_value() {
+  sed -n "s/^$2=//p" "$1" | head -1 | sed "s/^[\"']//; s/[\"']$//"
+}
+
+# Sets DB_DATABASE, DB_USERNAME and DB_PASSWORD from an app's .env. False when it has no database.
+app_database() {
+  local url
+  DB_DATABASE=$(env_value "$1" DB_DATABASE)
+  DB_USERNAME=$(env_value "$1" DB_USERNAME)
+  DB_PASSWORD=$(env_value "$1" DB_PASSWORD)
+  # The names the Node apps use
+  [ -n "$DB_DATABASE" ] || DB_DATABASE=$(env_value "$1" DB_NAME)
+  [ -n "$DB_USERNAME" ] || DB_USERNAME=$(env_value "$1" DB_USER)
+  if [ -z "$DB_DATABASE" ] || [ -z "$DB_USERNAME" ]; then
+    url=$(env_value "$1" DATABASE_URL)   # mysql://user:password@host:port/database
+    DB_USERNAME=$(sed -n 's|.*://\([^:]*\):.*|\1|p' <<<"$url")
+    DB_PASSWORD=$(sed -n 's|.*://[^:]*:\([^@]*\)@.*|\1|p' <<<"$url")
+    DB_DATABASE=$(sed -n 's|.*/\([^?]*\).*|\1|p' <<<"$url")
+  fi
+  [ -n "$DB_DATABASE" ] && [ -n "$DB_USERNAME" ]
 }
