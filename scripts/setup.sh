@@ -51,19 +51,21 @@ for user in "$ADMIN_USER" "$DEPLOY_USER"; do
   fi
 
   # Root's keys go only to a user who has none. After that the user's own file decides, so a key
-  # that is added or removed there stays that way.
+  # that is added or removed there stays that way. All of it runs as the user: root would follow a
+  # link that somebody put in this folder, and hand over the file it points to.
   KEYS="/home/$user/.ssh/authorized_keys"
-  install -d -o "$user" -g "$user" -m 700 "/home/$user/.ssh"
-  if ! grep -qs '^[^#]' "$KEYS"; then
+  as_user() { runuser -u "$user" -- "$@"; }
+  as_user mkdir -p "/home/$user/.ssh"
+  if ! as_user grep -qs '^[^#]' "$KEYS"; then
     if ! grep -qs '^[^#]' /root/.ssh/authorized_keys; then
       echo "FATAL: no SSH key for $user. Put yours in /root/.ssh/authorized_keys first." >&2
       exit 1
     fi
-    cp /root/.ssh/authorized_keys "$KEYS"
+    as_user tee "$KEYS" </root/.ssh/authorized_keys >/dev/null
   fi
-  chown "$user:$user" "$KEYS"
-  chmod 600 "$KEYS"
-  echo "SSH keys of $user: $(grep -c . "$KEYS")"
+  as_user chmod 700 "/home/$user/.ssh"
+  as_user chmod 600 "$KEYS"
+  echo "SSH keys of $user: $(as_user grep -c . "$KEYS")"
 
   # Set sudo password (skip if already set)
   if [[ $(passwd -S "$user") == *" P "* ]]; then
