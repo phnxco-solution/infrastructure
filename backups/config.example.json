@@ -15,7 +15,7 @@
     "unimaginable": {"database": "auto", "owner": [82, 82]},
     "voucher-tracker": {"database": "auto", "owner": [1000, 1000]},
     "gift-site-landing": {"database": null, "owner": [1000, 1000]},
-    "endlessly-landing": {"database": null, "owner": [1000, 1000]},
+    "sajt-za-dvoje-landing": {"database": null, "owner": [1000, 1000]},
     "pero": {"database": "auto", "owner": [82, 82]},
     "sajt-za-dvoje": {"database": "auto", "owner": [82, 82], "media": "app/media",
                       "excludes": ["app/tmp", "app/media/sites/*/export", "app/media/sites/*/uploads"]}

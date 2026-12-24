@@ -41,8 +41,8 @@ services:
       - "traefik.enable=true"
       # Every subdomain is a couple's site or the studio; the app answers 404 for the ones that are
       # not. A couple's own domain is added here: `... || Host(`primer.rs`)` (see README.md).
-      # The bare domain and www stay with endlessly-landing. Traefik tries longer rules first and this
-      # one is longer than www's, so it is told to come last.
+      # The bare domain and www stay with sajt-za-dvoje-landing. Traefik tries longer rules first and
+      # this one is longer than www's, so it is told to come last.
       - "traefik.http.routers.sajt-za-dvoje.rule=HostRegexp(`^[a-z0-9-]+\\.sajtzadvoje\\.rs$$`)"
       - "traefik.http.routers.sajt-za-dvoje.priority=1"
       - "traefik.http.routers.sajt-za-dvoje.entrypoints=websecure"

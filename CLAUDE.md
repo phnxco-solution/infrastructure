@@ -52,7 +52,7 @@ moving to a new one are covered in `README.md` (Critical Gotchas, VPS-to-VPS Mig
 | unimaginable | unimaginable.rs + api.unimaginable.rs (separate CF zone) | Laravel 13 (API + landing) |
 | voucher-tracker | voucher-tracker.phnx-solution.com | Nuxt 4 SSR + MySQL (Drizzle) |
 | gift-site-landing | poklonisajt.rs (separate CF zone); www and pokloni-sajt.phnx-solution.com redirect to it | Node 22 static site + Gmail inquiry form (no DB) |
-| endlessly-landing | sajtzadvoje.rs (separate CF zone); www and sajt-za-dvoje.phnx-solution.com redirect to it | Nuxt 4 prerendered landing + Gmail inquiry form (no DB) |
+| sajt-za-dvoje-landing | sajtzadvoje.rs (separate CF zone); www and sajt-za-dvoje.phnx-solution.com redirect to it | Nuxt 4 prerendered landing + Gmail inquiry form (no DB) |
 | pero | pero.phnx-solution.com | Laravel 13 + Inertia v3 (Vue 3, SSR) + MCP server |
 | sajt-za-dvoje | studio.sajtzadvoje.rs and every other subdomain of sajtzadvoje.rs, except www | Laravel 13 + Inertia v3 (Vue 3), photos and videos (ImageMagick, FFmpeg) |
 | busola-landing | busola.phnx-solution.com | Nuxt 4 prerendered landing + Gmail contact form (no DB) |

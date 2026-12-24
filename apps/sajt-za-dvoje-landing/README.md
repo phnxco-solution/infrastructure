@@ -1,4 +1,4 @@
-# endlessly-landing
+# sajt-za-dvoje-landing
 
 sajtzadvoje.rs: Nuxt 4 landing page ("Sajt za dvoje") plus a Gmail inquiry form.
 `www.sajtzadvoje.rs` and the old `sajt-za-dvoje.phnx-solution.com` 301 to the apex
@@ -54,8 +54,8 @@ Traps:
 ```bash
 # Chown by number: the image runs as `node` = uid 1000; deploy is 1001.
 # storage/ is empty and unmounted, and exists only because backup preflight requires it.
-mkdir -p /opt/volumes/apps/endlessly-landing/{storage,logs}
-sudo chown -R 1000:1000 /opt/volumes/apps/endlessly-landing
+mkdir -p /opt/volumes/apps/sajt-za-dvoje-landing/{storage,logs}
+sudo chown -R 1000:1000 /opt/volumes/apps/sajt-za-dvoje-landing
 ```
 
 DNS and TLS:
@@ -77,14 +77,14 @@ Included, with `database: null` and owner `[1000, 1000]` (the `node` user, check
 `id` inside the image). There's no database and nothing persistent in storage, so the
 archive's value is the app configuration (`.env` with the Gmail app password).
 
-- Template: `backups/config.example.json` registers `endlessly-landing`.
-- VPS: `"endlessly-landing": {"database": null, "owner": [1000, 1000]}` merged into
-  `/etc/infrastructure-backup/config.json` on 2026-10-08.
-- Preflight passed 2026-10-08: `endlessly-landing: database=(none), owner=[1000, 1000]`.
-  It needs `.env` in place first: `docker compose config` refuses a missing `env_file`,
-  and the check reports only `docker failed (exit 1)`.
-- First uploaded run: **pending**. Confirm after the next 03:00 run with
-  `sudo /opt/infrastructure/backups/backup.sh list --source drive --app endlessly-landing`.
+- Template: `backups/config.example.json` registers `sajt-za-dvoje-landing`.
+- VPS: `"sajt-za-dvoje-landing": {"database": null, "owner": [1000, 1000]}` in
+  `/etc/infrastructure-backup/config.json`.
+- Preflight needs `.env` in place first: `docker compose config` refuses a missing
+  `env_file`, and the check reports only `docker failed (exit 1)`.
+- First uploaded set under this name: **pending**. Confirm after the next 03:00 run with
+  `sudo /opt/infrastructure/backups/backup.sh list --source drive --app sajt-za-dvoje-landing`.
+- Older sets hold this app as `endlessly-landing`. List and unpack them under that name.
 
 ## Quirks
 

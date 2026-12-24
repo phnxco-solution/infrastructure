@@ -5,7 +5,7 @@ private site with their photos and videos, behind a password. Laravel 13 on PHP 
 Vue 3, no server-side rendering. Repo: `phnxco-solution/sajt-za-dvoje` (local:
 `~/Projects/www/personal/sajt-za-dvoje`, branch `main`).
 
-`sajtzadvoje.rs` and `www` belong to `endlessly-landing`.
+`sajtzadvoje.rs` and `www` belong to `sajt-za-dvoje-landing`.
 
 ## Services
 
