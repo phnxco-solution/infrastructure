@@ -185,6 +185,8 @@ echo "=== Updates & Cron ==="
 
 check "systemctl is-active unattended-upgrades" "unattended-upgrades is running"
 check "! systemctl is-active snapd" "snapd is disabled"
+check "systemctl is-enabled sysstat && systemctl is-enabled sysstat-collect.timer && systemctl is-active sysstat-collect.timer" "sysstat records CPU, memory and load for sar"
+check "grep -qx 'ENABLED=\"true\"' /etc/default/sysstat" "sysstat stays on after its own updates"
 
 check "systemctl is-enabled infrastructure-after-update" "update-host.sh can finish its work after the reboot"
 if [ -f /var/run/reboot-required ]; then

@@ -126,7 +126,7 @@ bash /opt/infrastructure/scripts/setup.sh
 
 This script:
 - Installs every file under `host/` at its path on the server
-- Installs Docker, htop, ufw, fail2ban, unattended-upgrades, ipset, and the backup tools `age` and `rclone`
+- Installs Docker, htop, ufw, fail2ban, unattended-upgrades, ipset, sysstat (`sar` shows the last week's CPU, memory and load), and the backup tools `age` and `rclone`
 - Lets containers keep running while Docker restarts (`live-restore`) and holds Docker's packages back from `apt upgrade`, so only `update-host.sh` updates them
 - Creates `usanzadunje` (your own login) and `deploy` (runs the apps) with root's SSH keys (a user who already has keys keeps just those) + sudo with password
 - Disables `ssh.socket` activation (Ubuntu 22.10+) and moves SSH to port **41922**, key-only auth, for `deploy` and `usanzadunje` only

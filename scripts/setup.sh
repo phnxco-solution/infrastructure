@@ -30,13 +30,17 @@ apt-get update
 # A server that already runs containers is updated by update-host.sh
 command -v docker &>/dev/null || apt-get upgrade -y
 # The last line is what the app backups and the migration scripts need
-apt-get install -y curl git htop tmux ufw fail2ban apache2-utils unattended-upgrades apt-listchanges ipset \
+apt-get install -y curl git htop tmux ufw fail2ban apache2-utils unattended-upgrades apt-listchanges ipset sysstat \
   python3 age tzdata unzip rsync
 
 # rclone's own installer: Ubuntu's package is too old for the Google Drive login (backups/README.md)
 if ! command -v rclone &>/dev/null; then
   curl -fsSL https://rclone.org/install.sh | bash
 fi
+
+# Ubuntu installs sysstat switched off. Without the setting, its next update stops the timers again.
+sed -i 's/^ENABLED=.*/ENABLED="true"/' /etc/default/sysstat
+systemctl enable --now --quiet sysstat.service sysstat-collect.timer sysstat-summary.timer
 
 # =============================================================================
 # 2. User provisioning
