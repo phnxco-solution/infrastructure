@@ -36,7 +36,7 @@ infrastructure/
 ├── docker-compose.yml       # Traefik + MySQL + Redis + Uptime Kuma + Autoheal
 ├── .env.example             # Template for secrets
 ├── apps/                    # Per-app production compose + .env (gitignored)
-│   ├── mega-catering/
+│   ├── pero/
 │   └── phnx-solution/
 ├── traefik/
 │   ├── traefik.yml          # Entrypoints, Cloudflare IPs, Docker provider
@@ -276,9 +276,9 @@ For each Laravel app that needs a database:
 docker exec -it mysql mysql -u root -p
 
 # Inside MySQL shell:
-CREATE DATABASE mega_catering;
-CREATE USER 'mega_catering'@'%' IDENTIFIED BY 'generate-a-secure-password';
-GRANT ALL PRIVILEGES ON mega_catering.* TO 'mega_catering'@'%';
+CREATE DATABASE pero;
+CREATE USER 'pero'@'%' IDENTIFIED BY 'generate-a-secure-password';
+GRANT ALL PRIVILEGES ON pero.* TO 'pero'@'%';
 FLUSH PRIVILEGES;
 ```
 

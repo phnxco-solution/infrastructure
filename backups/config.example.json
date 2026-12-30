@@ -11,7 +11,6 @@
   "restore_health_timeout_seconds": 180,
   "alert_webhook_file": "/etc/infrastructure-backup/alert-webhook.txt",
   "apps": {
-    "mega-catering": {"database": "auto", "owner": [82, 82]},
     "unimaginable": {"database": "auto", "owner": [82, 82]},
     "voucher-tracker": {"database": "auto", "owner": [1000, 1000]},
     "gift-site-landing": {"database": null, "owner": [1000, 1000]},

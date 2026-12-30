@@ -55,7 +55,6 @@ nobody else may. Provisioning a server, updating it and moving to a new one are 
 
 | App | Domain | Type |
 |-----|--------|------|
-| mega-catering | app.megacatering.rs (separate CF zone) | Laravel 13 + Vue 3 |
 | phnx-solution | phnx-solution.com; phnx.rs and www (separate CF zone) redirect to it | Nuxt 4 prerendered landing + Gmail contact form (no DB) |
 | unimaginable | unimaginable.rs + api.unimaginable.rs (separate CF zone) | Laravel 13 (API + landing) |
 | voucher-tracker | voucher-tracker.phnx-solution.com | Nuxt 4 SSR + MySQL (Drizzle) |

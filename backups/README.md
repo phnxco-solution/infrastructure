@@ -13,7 +13,7 @@ Google Drive: Infrastructure Backups/production-vps/
 VPS:         /opt/backups/apps/sets/
 └── 2026/09/06/20260906T010000Z-a7b219e3/
     ├── apps/
-    │   ├── mega-catering__20260906T010000Z-a7b219e3.tar.gz.age
+    │   ├── voucher-tracker__20260906T010000Z-a7b219e3.tar.gz.age
     │   └── ...one archive per app...
     ├── manifest.json
     ├── SHA256SUMS
@@ -173,33 +173,33 @@ sudo ./backups/backup.sh upload
 
 # Browse local or Drive sets
 sudo ./backups/backup.sh list
-sudo ./backups/backup.sh list --source drive --date 2026-09-06 --app mega-catering
+sudo ./backups/backup.sh list --source drive --date 2026-09-06 --app voucher-tracker
 
 # Download just one encrypted archive; destination must not already exist
-sudo ./backups/backup.sh download --source drive --app mega-catering \
-  --run 20260906T010000Z-a7b219e3 --to /tmp/mega-catering.tar.gz.age
+sudo ./backups/backup.sh download --source drive --app voucher-tracker \
+  --run 20260906T010000Z-a7b219e3 --to /tmp/voucher-tracker.tar.gz.age
 
 # Unpack a manually downloaded file; no Google authorization or live database required
-./backups/backup.sh unpack --file /tmp/mega-catering.tar.gz.age \
+./backups/backup.sh unpack --file /tmp/voucher-tracker.tar.gz.age \
   --identity /secure/recovery-key.txt --to /tmp/recovered-app
 
 # Download from Drive, decrypt, verify and unpack in one command
-sudo ./backups/backup.sh unpack --source drive --app mega-catering \
+sudo ./backups/backup.sh unpack --source drive --app voucher-tracker \
   --run 20260906T010000Z-a7b219e3 --identity /secure/recovery-key.txt \
   --to /tmp/recovered-app
 
 # Validate a restore without stopping services or modifying live data
-sudo ./backups/backup.sh restore --app mega-catering --run latest \
+sudo ./backups/backup.sh restore --app voucher-tracker --run latest \
   --identity /secure/recovery-key.txt --verify-only
 
 # Restore the newest local backup, or select a specific Drive backup
-sudo ./backups/backup.sh restore --app mega-catering \
+sudo ./backups/backup.sh restore --app voucher-tracker \
   --identity /secure/recovery-key.txt
-sudo ./backups/backup.sh restore --source drive --app mega-catering \
+sudo ./backups/backup.sh restore --source drive --app voucher-tracker \
   --run 20260906T010000Z-a7b219e3 --identity /secure/recovery-key.txt
 
 # Restore an independent archive uploaded manually to the VPS (including a safety archive)
-sudo ./backups/backup.sh restore --app mega-catering --file /tmp/backup.tar.gz.age \
+sudo ./backups/backup.sh restore --app voucher-tracker --file /tmp/backup.tar.gz.age \
   --identity /secure/recovery-key.txt
 ```
 

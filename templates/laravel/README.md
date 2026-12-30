@@ -37,8 +37,8 @@ Five files contain placeholders:
 
 | Placeholder | Files | Example |
 |-------------|-------|---------|
-| `{{APP_NAME}}` | `docker/docker-compose.prod.yml`, `.github/workflows/deploy.yml`, `docker/deploy.sh`, `docker/smoke-test.yml` | `mega-catering` |
-| `{{APP_DOMAIN}}` | `docker/docker-compose.prod.yml`, `docker/deploy.sh`, `docker/smoke-test.yml`, `docker/smoke-test.sh` | `mega-catering.phnx-solution.com` |
+| `{{APP_NAME}}` | `docker/docker-compose.prod.yml`, `.github/workflows/deploy.yml`, `docker/deploy.sh`, `docker/smoke-test.yml` | `pero` |
+| `{{APP_DOMAIN}}` | `docker/docker-compose.prod.yml`, `docker/deploy.sh`, `docker/smoke-test.yml`, `docker/smoke-test.sh` | `pero.phnx-solution.com` |
 
 After substituting, check nothing survived:
 

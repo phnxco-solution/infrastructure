@@ -140,7 +140,7 @@ SSL and the origin cert, and serves a 526. **Flatten the host to a single label*
 the user asks for is multi-label; it's much cheaper to agree the hostname before anything
 is built.
 
-A separate zone (`megacatering.rs`) needs its own origin cert on the VPS plus an entry in
+A separate zone (`poklonisajt.rs`) needs its own origin cert on the VPS plus an entry in
 `traefik/dynamic/tls.yml`, like every other zone listed there.
 
 ## Phase 4 — Verify (mandatory, before any commit)
